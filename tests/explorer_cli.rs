@@ -579,6 +579,7 @@ fn local_launch_reads_only_assets_from_the_explicit_web_bundle() -> Result<()> {
         "<title>External test bundle</title>",
     )?;
     fs::write(web.join("app.js"), "console.log('bundle loaded');")?;
+    fs::write(web.join("drawing.png"), "local image fixture")?;
     fs::write(dir.path().join("private.js"), "outside bundle")?;
     let explorer = Explorer::start_with(
         &kb,
@@ -593,6 +594,9 @@ fn local_launch_reads_only_assets_from_the_explicit_web_bundle() -> Result<()> {
     assert_eq!(get("/")?.body, "<title>External test bundle</title>");
     assert_eq!(get("/editor")?.body, "<title>External test bundle</title>");
     assert_eq!(get("/assets/app.js")?.body, "console.log('bundle loaded');");
+    let drawing = get("/assets/drawing.png")?;
+    assert_eq!(drawing.body, "local image fixture");
+    assert!(drawing.headers.contains("Content-Type: image/png\r\n"));
     assert_eq!(get("/assets/../private.js")?.status, 404);
     assert_eq!(get("/assets/missing.js")?.status, 404);
     Ok(())
@@ -762,5 +766,423 @@ fn api_and_cli_share_context_map_and_daily_metrics_without_writing_on_reads() ->
     );
     assert_eq!(fs::read(&metric)?, before);
     assert!(!kb.join(".search-misses.log").exists());
+    Ok(())
+}
+
+fn change_git(root: &Path, args: &[&str]) -> Result<String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_CONFIG_COUNT", "0")
+        .env("GIT_AUTHOR_DATE", "2026-11-26T01:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-11-26T01:00:00Z")
+        .args([
+            "-c",
+            "user.name=Explorer",
+            "-c",
+            "user.email=explorer@localhost",
+        ])
+        .args(args)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+fn changes_fixture() -> Result<(TempDir, PathBuf)> {
+    let (dir, kb) = fixture()?;
+    change_git(&kb, &["init", "-q", "--template=", "-b", "main", "."])?;
+    Ok((dir, kb))
+}
+
+fn matching_change<'a>(page: &'a Value, path: &str, revision: &str) -> Result<&'a Value> {
+    page["changes"]
+        .as_array()
+        .context("missing changes")?
+        .iter()
+        .find(|row| row["path"] == path && row["revision"] == revision)
+        .context("change not listed")
+}
+
+#[test]
+fn changes_api_keeps_reference_renames_and_deletions_readable() -> Result<()> {
+    let (_dir, kb) = changes_fixture()?;
+    fs::create_dir(kb.join("refs/nested"))?;
+    fs::write(
+        kb.join("refs/nested/iceberg.md"),
+        "---\nproject: iceberg\n---\n# Curriculum\n\nSpark 3.5.8\n",
+    )?;
+    fs::write(kb.join("notes/private.tmp"), b"not an assigned project")?;
+    fs::write(kb.join(".secret"), b"private data")?;
+    change_git(&kb, &["add", "--", "notes", "refs", "index.md", ".secret"])?;
+    change_git(&kb, &["commit", "-qm", "initial"])?;
+    let initial = change_git(&kb, &["rev-parse", "HEAD"])?;
+    fs::write(
+        kb.join("refs/nested/iceberg.md"),
+        "---\nproject: iceberg\n---\n# Curriculum\n\nSpark 4.1.3\n",
+    )?;
+    change_git(&kb, &["commit", "-qam", "edit reference"])?;
+    let edit = change_git(&kb, &["rev-parse", "HEAD"])?;
+    change_git(
+        &kb,
+        &["mv", "refs/nested/iceberg.md", "refs/nested/lakehouse.md"],
+    )?;
+    change_git(&kb, &["commit", "-qm", "rename reference"])?;
+    let rename = change_git(&kb, &["rev-parse", "HEAD"])?;
+    change_git(&kb, &["rm", "refs/nested/lakehouse.md"])?;
+    change_git(&kb, &["commit", "-qm", "remove reference"])?;
+    let deleted = change_git(&kb, &["rev-parse", "HEAD"])?;
+    let api = Explorer::start(&kb)?;
+    let page = api.get(&format!("/api/changes?since={initial}"))?.json()?;
+    assert_eq!(page["state"], "head");
+    assert_eq!(page["head"], deleted);
+    assert_eq!(page["next_cursor"], Value::Null);
+    assert_eq!(page["more_new"], false);
+    assert_eq!(
+        matching_change(&page, "index.md", &initial)?["is_new"],
+        false
+    );
+    assert_eq!(
+        matching_change(&page, "notes/private.tmp", &initial)?["project"],
+        Value::Null
+    );
+    assert_eq!(
+        matching_change(&page, "refs/nested/iceberg.md", &edit)?["project"],
+        "iceberg"
+    );
+    assert_eq!(
+        matching_change(&page, "refs/nested/iceberg.md", &edit)?["is_new"],
+        true
+    );
+    assert_eq!(
+        matching_change(&page, "refs/nested/lakehouse.md", &rename)?["previous_path"],
+        "refs/nested/iceberg.md"
+    );
+    assert_eq!(
+        matching_change(&page, "refs/nested/lakehouse.md", &rename)?["kind"],
+        "renamed"
+    );
+    let detail = api
+        .get(&format!(
+            "/api/change?path=refs/nested/iceberg.md&revision={edit}"
+        ))?
+        .json()?;
+    assert_eq!(
+        detail["patch"],
+        "--- a/refs/nested/iceberg.md\n+++ b/refs/nested/iceberg.md\n@@ -3,4 +3,4 @@ project: iceberg\n ---\n # Curriculum\n \n-Spark 3.5.8\n+Spark 4.1.3\n"
+    );
+    assert_eq!(detail["after"]["state"], "text");
+    assert_eq!(
+        detail["after"]["text"],
+        "---\nproject: iceberg\n---\n# Curriculum\n\nSpark 4.1.3\n"
+    );
+    let detail = api
+        .get(&format!(
+            "/api/change?path=refs/nested/lakehouse.md&revision={deleted}"
+        ))?
+        .json()?;
+    assert_eq!(detail["kind"], "deleted");
+    assert_eq!(
+        detail["before"]["text"],
+        "---\nproject: iceberg\n---\n# Curriculum\n\nSpark 4.1.3\n"
+    );
+    assert_eq!(detail["after"], Value::Null);
+    assert_eq!(
+        api.get(&format!("/api/change?path=.secret&revision={initial}"))?
+            .status,
+        400
+    );
+    assert_eq!(
+        api.get(&format!(
+            "/api/change?path=refs/nested/../../.secret&revision={initial}"
+        ))?
+        .status,
+        400
+    );
+    Ok(())
+}
+
+#[test]
+fn changes_api_pins_pages_and_refuses_old_worktree_detail() -> Result<()> {
+    let (_dir, kb) = changes_fixture()?;
+    for n in 0..60 {
+        fs::write(kb.join(format!("refs/doc-{n:02}.md")), "file content\n")?;
+    }
+    change_git(&kb, &["add", "."])?;
+    change_git(&kb, &["commit", "-qm", "initial"])?;
+    let initial = change_git(&kb, &["rev-parse", "HEAD"])?;
+    fs::write(kb.join("refs/doc-01.md"), "pending one\n")?;
+    fs::write(kb.join("refs/attachment.bin"), [0, 159, 1])?;
+    let api = Explorer::start(&kb)?;
+    let revision_before = api.get("/api/revision?view=changes")?.json()?;
+    let page = api.get(&format!("/api/changes?since={initial}"))?.json()?;
+    let rows = page["changes"].as_array().context("missing changes")?;
+    let pending = rows
+        .iter()
+        .find(|row| row["path"] == "refs/doc-01.md" && row["revision"] != initial)
+        .context("pending file missing")?;
+    let pending_revision = pending["revision"].as_str().context("missing pending ID")?;
+    let pending_content = pending["content_id"]
+        .as_str()
+        .context("missing content ID")?;
+    let binary = rows
+        .iter()
+        .find(|row| row["path"] == "refs/attachment.bin")
+        .context("attachment missing")?;
+    let binary_revision = binary["revision"]
+        .as_str()
+        .context("missing attachment ID")?;
+    assert_eq!(pending["is_new"], true);
+    assert_eq!(rows.len(), 50);
+    assert_eq!(page["more_new"], false);
+    let cursor = page["next_cursor"]
+        .as_str()
+        .context("missing next cursor")?;
+    let selected = format!("/api/change?path=refs/doc-01.md&revision={pending_revision}");
+    assert_eq!(
+        api.get(&selected)?.json()?["after"]["text"],
+        "pending one\n"
+    );
+    let binary = api
+        .get(&format!(
+            "/api/change?path=refs/attachment.bin&revision={binary_revision}"
+        ))?
+        .json()?;
+    assert_eq!(binary["after"]["state"], "binary");
+    assert_eq!(binary["patch"], Value::Null);
+    fs::write(kb.join("refs/doc-01.md"), "pending two\n")?;
+    assert_eq!(api.get(&selected)?.status, 404);
+    assert_ne!(
+        api.get("/api/revision?view=changes")?.json()?,
+        revision_before
+    );
+    fs::write(kb.join("refs/doc-01.md"), "pending one\n")?;
+    fs::write(kb.join("index.md"), "# Revised index\n")?;
+    change_git(&kb, &["add", "index.md"])?;
+    change_git(&kb, &["commit", "-qm", "an unrelated commit"])?;
+    let still_pending = api.get(&format!("/api/changes?since={initial}"))?.json()?;
+    assert_eq!(
+        matching_change(&still_pending, "refs/doc-01.md", pending_revision)?["content_id"],
+        pending_content
+    );
+    assert_eq!(
+        api.get(&selected)?.json()?["after"]["text"],
+        "pending one\n"
+    );
+    change_git(&kb, &["add", "refs"])?;
+    change_git(&kb, &["commit", "-qm", "publish work"])?;
+    let committed = change_git(&kb, &["rev-parse", "HEAD"])?;
+    let complete = api
+        .get(&format!("/api/changes?since={initial}&cursor={cursor}"))?
+        .json()?;
+    assert_eq!(complete["head"], initial);
+    assert_eq!(
+        complete["changes"]
+            .as_array()
+            .context("missing final changes")?
+            .len(),
+        16
+    );
+    assert_eq!(complete["changes"][0]["path"], "refs/doc-44.md");
+    assert_eq!(complete["next_cursor"], Value::Null);
+    let new = api.get(&format!("/api/changes?since={initial}"))?.json()?;
+    assert_eq!(
+        matching_change(&new, "refs/doc-01.md", &committed)?["content_id"],
+        pending_content
+    );
+    assert_eq!(
+        matching_change(&new, "refs/doc-01.md", &committed)?["is_new"],
+        true
+    );
+    assert_eq!(api.get(&selected)?.status, 404);
+    Ok(())
+}
+
+#[test]
+fn changes_cli_reports_gitless_and_unborn_history() -> Result<()> {
+    let (_dir, kb) = fixture()?;
+    let report = || -> Result<Value> {
+        let output = command()
+            .env("KNOWBOX_ROOT", &kb)
+            .args(["--no-write", "changes", "--json"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "changes failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let gitless = report()?;
+    assert_eq!(gitless["state"], "no_git");
+    assert_eq!(gitless["changes"], serde_json::json!([]));
+    change_git(&kb, &["init", "-q", "--template=", "-b", "main", "."])?;
+    let unborn = report()?;
+    assert_eq!(unborn["state"], "unborn");
+    assert_eq!(unborn["library"], gitless["library"]);
+    let index = unborn["changes"]
+        .as_array()
+        .context("missing changes")?
+        .iter()
+        .find(|row| row["path"] == "index.md")
+        .context("missing index change")?;
+    let revision = index["revision"]
+        .as_str()
+        .context("missing pending revision")?;
+    assert_eq!(index["kind"], "added");
+    let output = command()
+        .env("KNOWBOX_ROOT", &kb)
+        .args([
+            "--no-write",
+            "change",
+            "index.md",
+            "--revision",
+            revision,
+            "--json",
+        ])
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "change failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let detail: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(detail["path"], "index.md");
+    assert_eq!(detail["before"], Value::Null);
+    assert_eq!(
+        detail["after"]["text"],
+        fs::read_to_string(kb.join("index.md"))?
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn changes_api_lists_an_unreadable_pending_file_without_its_contents() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, kb) = changes_fixture()?;
+    let locked = kb.join("refs/locked.md");
+    fs::write(&locked, "private\n")?;
+    fs::write(kb.join("refs/open.md"), "readable\n")?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    let api = Explorer::start(&kb)?;
+    let response = api.get("/api/changes")?;
+    assert_eq!(response.status, 200);
+    let page = response.json()?;
+    let revision = |path: &str| -> Result<String> {
+        let row = page["changes"]
+            .as_array()
+            .context("missing changes")?
+            .iter()
+            .find(|row| row["path"] == path)
+            .context("change not listed")?;
+        assert_eq!(row["kind"], "added");
+        Ok(row["revision"]
+            .as_str()
+            .context("missing revision")?
+            .to_owned())
+    };
+    let detail = |path: &str| -> Result<Value> {
+        api.get(&format!(
+            "/api/change?path={path}&revision={}",
+            revision(path)?
+        ))?
+        .json()
+    };
+    assert_eq!(detail("refs/open.md")?["after"]["text"], "readable\n");
+    let locked = detail("refs/locked.md")?;
+    assert_eq!(locked["after"]["state"], "missing");
+    assert_eq!(locked["after"]["text"], Value::Null);
+    assert_eq!(locked["patch"], Value::Null);
+    Ok(())
+}
+
+#[test]
+fn changes_api_reads_only_paths_and_commits_visible_from_head() -> Result<()> {
+    let (_dir, kb) = changes_fixture()?;
+    fs::write(kb.join(".private"), b"contents made private\n")?;
+    fs::write(kb.join("refs/public.md"), b"contents made public\n")?;
+    change_git(&kb, &["add", "."])?;
+    change_git(&kb, &["commit", "-qm", "initial"])?;
+    let initial = change_git(&kb, &["rev-parse", "HEAD"])?;
+    change_git(&kb, &["checkout", "-qb", "unmerged"])?;
+    fs::write(kb.join("refs/side.md"), b"unmerged data\n")?;
+    change_git(&kb, &["add", "refs/side.md"])?;
+    change_git(&kb, &["commit", "-qm", "side"])?;
+    let side = change_git(&kb, &["rev-parse", "HEAD"])?;
+    change_git(&kb, &["checkout", "-q", "main"])?;
+    change_git(&kb, &["mv", ".private", "refs/new.md"])?;
+    change_git(&kb, &["mv", "refs/public.md", ".old"])?;
+    let api = Explorer::start(&kb)?;
+    let pending = api.get("/api/changes")?.json()?;
+    let changes = pending["changes"]
+        .as_array()
+        .context("missing pending changes")?;
+    let presented = changes
+        .iter()
+        .filter(|row| row["revision"] != initial)
+        .map(|row| (&row["path"], &row["kind"], &row["previous_path"]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        presented,
+        [
+            (
+                &Value::from("refs/new.md"),
+                &Value::from("added"),
+                &Value::Null
+            ),
+            (
+                &Value::from("refs/public.md"),
+                &Value::from("deleted"),
+                &Value::Null
+            )
+        ]
+    );
+    assert_eq!(
+        api.get(&format!("/api/change?path=refs/side.md&revision={side}"))?
+            .status,
+        404
+    );
+    assert_eq!(
+        api.get(&format!(
+            "/api/change?path=refs/public.md&revision={initial}%5E"
+        ))?
+        .status,
+        400
+    );
+    change_git(&kb, &["commit", "-qm", "scope changes"])?;
+    let moved = change_git(&kb, &["rev-parse", "HEAD"])?;
+    let detail = api
+        .get(&format!("/api/change?path=refs/new.md&revision={moved}"))?
+        .json()?;
+    assert_eq!(detail["kind"], "added");
+    assert_eq!(detail["before"], Value::Null);
+    let detail = api
+        .get(&format!("/api/change?path=refs/public.md&revision={moved}"))?
+        .json()?;
+    assert_eq!(detail["kind"], "deleted");
+    assert_eq!(detail["after"], Value::Null);
+    change_git(
+        &kb,
+        &["merge", "-q", "--no-ff", "-m", "merge branch", "unmerged"],
+    )?;
+    let merged = change_git(&kb, &["rev-parse", "HEAD"])?;
+    let next = api.get(&format!("/api/changes?since={moved}"))?.json()?;
+    assert_eq!(
+        matching_change(&next, "refs/side.md", &merged)?["is_new"],
+        true
+    );
+    assert_eq!(
+        matching_change(&next, "refs/side.md", &side)?["is_new"],
+        true
+    );
     Ok(())
 }

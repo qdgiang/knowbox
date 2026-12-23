@@ -12,8 +12,8 @@ use crate::config::KbRoot;
 use crate::journal;
 
 const LIMIT: usize = 2048;
-const FORMAT: &str = "--format=%x00%H%x00%P%x00%cI%x00%s%x00%(trailers:key=Knowbox-Client,key=Knowbox-Host,key=Knowbox-Session,only,unfold)%x00";
-const DIFF_ARGS: [&str; 8] = [
+pub(super) const FORMAT: &str = "--format=%x00%H%x00%P%x00%cI%x00%s%x00%(trailers:key=Knowbox-Client,key=Knowbox-Host,key=Knowbox-Session,only,unfold)%x00";
+pub(super) const DIFF_ARGS: [&str; 8] = [
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
@@ -169,7 +169,7 @@ pub(crate) fn read(root: &KbRoot) -> Result<Option<History<'_>>> {
         "log",
     )?
     .checked()?;
-    let mut revisions = parse_revisions(&data)?;
+    let mut revisions = parse_revisions(&data, history_path)?;
     let shallow = run(
         read_cmd(&repo).args(["rev-parse", "--is-shallow-repository"]),
         "rev-parse",
@@ -195,7 +195,7 @@ pub(crate) fn read(root: &KbRoot) -> Result<Option<History<'_>>> {
             .checked()?;
             let mut records = data.split(|&b| b == 0);
             while let Some(header) = records.next().filter(|header| !header.is_empty()) {
-                record(&mut revision.changes, header, &mut records)?;
+                record(&mut revision.changes, header, &mut records, history_path)?;
             }
         }
     }
@@ -298,7 +298,7 @@ impl History<'_> {
     }
 }
 
-fn oid(bytes: &[u8]) -> Result<String> {
+pub(super) fn oid(bytes: &[u8]) -> Result<String> {
     let oid = std::str::from_utf8(bytes)?;
     ensure!(
         matches!(oid.len(), 40 | 64)
@@ -346,7 +346,11 @@ fn parse_commit<'a>(records: &mut impl Iterator<Item = &'a [u8]>) -> Result<Comm
     })
 }
 
-fn parse_revisions(data: &[u8]) -> Result<Vec<Revision>> {
+fn history_path(path: &str) -> bool {
+    path == "log.md" || is_note(path)
+}
+
+pub(super) fn parse_revisions(data: &[u8], scope: fn(&str) -> bool) -> Result<Vec<Revision>> {
     let mut records = data.split(|&byte| byte == 0).peekable();
     let mut revisions: Vec<Revision> = Vec::new();
     while let Some(next) = records.next() {
@@ -363,7 +367,7 @@ fn parse_revisions(data: &[u8]) -> Result<Vec<Revision>> {
             continue;
         }
         let revision = revisions.last_mut().context("missing Git commit header")?;
-        record(&mut revision.changes, next, &mut records)?;
+        record(&mut revision.changes, next, &mut records, scope)?;
     }
     Ok(revisions)
 }
@@ -372,6 +376,7 @@ fn record<'a>(
     changes: &mut Vec<Change>,
     header: &[u8],
     records: &mut impl Iterator<Item = &'a [u8]>,
+    scope: fn(&str) -> bool,
 ) -> Result<()> {
     let header = std::str::from_utf8(header)?.trim_start_matches('\n');
     let fields: Vec<_> = header
@@ -400,8 +405,7 @@ fn record<'a>(
             oid: oid(id.as_bytes())?,
         }))
     };
-    let relevant =
-        |path| std::str::from_utf8(path).is_ok_and(|path| path == "log.md" || is_note(path));
+    let relevant = |path| std::str::from_utf8(path).is_ok_and(scope);
     if !relevant(old_path) && !relevant(new_path) {
         return Ok(());
     }

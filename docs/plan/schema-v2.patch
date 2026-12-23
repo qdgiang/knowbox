@@ -1,0 +1,24 @@
+--- a/SCHEMA.md
++++ b/SCHEMA.md
+@@ -1,6 +1,11 @@
+ # KB Schema — the contract for ~/knowbox
+ 
+-Schema version: 1
++Schema version: 2
++
++Fenced code does not count toward the note body’s prose word budget.
++Use a Mermaid fence to include a diagram. Keep each diagram to 15 lines.
++The Explorer renders the diagram, and `knowbox show` preserves the source.
++Daily health measurements stay in the machine-local `.kb-metrics.jsonl`.
+ 
+ A knowledge base for AI agents and humans, accumulated across vibe-coding sessions.
+ **Design goal: any session can find the exact note it needs in ≤2 note reads
+--- a/.gitignore
++++ b/.gitignore
+@@ -17,5 +17,6 @@
+ /.kb-audit-seed.json
+ /.kb-pending-write.json
+ /.kb-usage/
++/.kb-metrics.jsonl
+ # janitor dead-man heartbeat (P2 of the hardening plan)
+ .kb-heartbeat

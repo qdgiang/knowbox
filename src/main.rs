@@ -12,6 +12,7 @@ mod notes;
 mod search;
 mod semantic;
 mod serve;
+mod server;
 mod store;
 mod usage;
 mod write_cli;
@@ -98,6 +99,7 @@ fn execute(
     let actor = || Actor::resolve(client.as_deref(), "cli");
     match command {
         Command::Version => writeln!(out, "{VERSION}")?,
+        Command::Server(action) => server::run(action, out)?,
         Command::Context {
             project,
             host,
@@ -273,6 +275,31 @@ fn execute(
         }
         Command::Timeline { json } => {
             let report = history::timeline(&KbRoot::resolve(read)?, read)?;
+            if json {
+                write_json(&report, read, out)?;
+            } else {
+                report.render(out)?;
+            }
+        }
+        Command::Changes {
+            cursor,
+            since,
+            json,
+        } => {
+            let root = KbRoot::resolve(read)?;
+            let report = git::changes::page(&root, cursor.as_deref(), since.as_deref())?;
+            if json {
+                write_json(&report, read, out)?;
+            } else {
+                report.render(out)?;
+            }
+        }
+        Command::Change {
+            path,
+            revision,
+            json,
+        } => {
+            let report = git::changes::detail(&KbRoot::resolve(read)?, &path, &revision)?;
             if json {
                 write_json(&report, read, out)?;
             } else {

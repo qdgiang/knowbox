@@ -314,6 +314,7 @@ fn read_asset(root: &Path, url: &str) -> Result<Option<Reply>> {
             Some("js") => "text/javascript",
             Some("css") => "text/css",
             Some("html") => "text/html",
+            Some("png") => "image/png",
             Some("LICENSE" | "txt") => "text/plain",
             _ => return Ok(None),
         };
@@ -417,7 +418,14 @@ impl Reply {
     fn response(self) -> Result<Response<Cursor<Vec<u8>>>> {
         let mut response = Response::from_data(self.body).with_status_code(StatusCode(self.status));
         for (name, value) in [
-            ("Content-Type", format!("{}; charset=utf-8", self.mime)),
+            (
+                "Content-Type",
+                if self.mime == "image/png" {
+                    self.mime.to_owned()
+                } else {
+                    format!("{}; charset=utf-8", self.mime)
+                },
+            ),
             ("Cache-Control", "no-store".into()),
             ("Content-Security-Policy", self.policy.into()),
             ("Referrer-Policy", "no-referrer".into()),

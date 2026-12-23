@@ -43,14 +43,15 @@ pub(super) struct Output {
 
 impl Output {
     pub(super) fn checked(self) -> Result<Vec<u8>, GitError> {
-        let file = self.checked_file()?;
-        const LIMIT: u64 = 64 * 1024 * 1024;
-        let mut data = Vec::new();
-        file.take(LIMIT + 1).read_to_end(&mut data)?;
-        if data.len() as u64 > LIMIT {
-            return Err(GitError::Invalid("git output exceeded 64 MiB"));
+        read_bounded(self.checked_file()?)
+    }
+
+    pub(super) fn difference(mut self) -> Result<Vec<u8>, GitError> {
+        if self.status.code() == Some(1) {
+            self.stdout.rewind()?;
+            return read_bounded(self.stdout);
         }
-        Ok(data)
+        self.checked()
     }
 
     pub(super) fn checked_file(self) -> Result<File, GitError> {
@@ -79,6 +80,16 @@ impl Output {
             detail: String::from_utf8_lossy(&snippet).trim().to_owned(),
         })
     }
+}
+
+fn read_bounded(file: File) -> Result<Vec<u8>, GitError> {
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let mut data = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > LIMIT {
+        return Err(GitError::Invalid("git output exceeded 64 MiB"));
+    }
+    Ok(data)
 }
 
 pub(super) fn run(cmd: &mut Command, op: &'static str) -> Result<Output, GitError> {

@@ -110,9 +110,12 @@ while a writer holds the lock.
 - `knowbox graph --json` reports all notes and authored connections.
 - `knowbox history ID --json` reports a note's history and provenance.
 - `knowbox timeline --json` reports change events across the KB.
+- `knowbox changes --json` pages through changed KB files, including references and pending revisions.
+- `knowbox change PATH --revision REV --json` returns the selected change and its available before and after contents.
 - `knowbox status --json` reports the KB's Git status and last commit.
 - `knowbox serve [--read-only] [--port N]` starts the loopback API.
   Pass `--assets DIRECTORY [--open]` for the separately packaged Explorer.
+- `knowbox server enable|disable|status` controls the persistent read-only Explorer on a configured Linux host.
 - `knowbox list [--domain DOMAIN] [--type TYPE]` lists notes.
 - `knowbox recent [--limit N] [--here|--project PROJECT]` lists recent sessions.
 - `knowbox refs [FILTER]` shows document headings and section maps.

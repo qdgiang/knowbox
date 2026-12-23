@@ -238,17 +238,21 @@ pub(crate) fn project_from_cwd() -> io::Result<String> {
         },
         None => None,
     };
-    detect_project(&cwd, home.as_deref())
+    detect_project(&cwd, home.as_deref(), cwd.ancestors())
 }
 
-fn detect_project(cwd: &Path, home: Option<&Path>) -> io::Result<String> {
+fn detect_project<'a>(
+    cwd: &Path,
+    home: Option<&Path>,
+    ancestors: impl Iterator<Item = &'a Path>,
+) -> io::Result<String> {
     let name = |path: &Path| {
         path.file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
     };
-    for path in cwd.ancestors() {
+    for path in ancestors {
         match fs::symlink_metadata(path.join(".git")) {
             Ok(meta) if meta.is_dir() || meta.is_file() => return Ok(name(path)),
             Ok(_) => {}
@@ -345,13 +349,19 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let nested = dir.path().join("outer/inner/subdir");
         fs::create_dir_all(&nested)?;
-        assert_eq!(detect_project(&nested, Some(&nested))?, "machine");
+        let project = |home: Option<&Path>| {
+            let ancestors = nested.ancestors().take_while(|p| p.starts_with(dir.path()));
+            detect_project(&nested, home, ancestors)
+        };
+        assert_eq!(project(Some(&nested))?, "machine");
+        assert_eq!(project(None)?, "subdir");
         fs::create_dir(dir.path().join("outer/.git"))?;
+        assert_eq!(project(Some(&nested))?, "outer");
         fs::write(
             dir.path().join("outer/inner/.git"),
             "gitdir: ../../somewhere",
         )?;
-        assert_eq!(detect_project(&nested, Some(&nested))?, "inner");
+        assert_eq!(project(Some(&nested))?, "inner");
         Ok(())
     }
 }

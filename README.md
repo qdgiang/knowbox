@@ -139,14 +139,30 @@ recovery files stay local. Existing KBs can apply the
 ## Structured reads
 
 Add `--json` to `search`, `show`, `expand`, `graph`, `list`, `recent`,
-`refs`, `raw-backlog`, `stale`, `lint`, `history`, `timeline`, or `status`.
+`refs`, `raw-backlog`, `stale`, `lint`, `history`, `timeline`, `status`, `changes`,
+or `change`.
 Search JSON includes the result layer, per-hit match kind and available ranks.
 Use `--local` to skip the embedding provider and `--no-fix` to skip typo
 correction. Use `--no-write` on any read to omit usage and miss logging.
 An indexed search in that mode reports `stale_index` with exit status 1
 when it needs `knowbox reindex`. Direct ID lookups can still read notes.
 
+`knowbox changes` shows pending edits and the file revisions reachable from Git
+HEAD. Follow `--cursor` for older pages, or pass `--since <full-commit-id>` to
+flag new revisions. `knowbox change PATH --revision REV` shows the selected
+patch. Add `--json` for the before and after file contents.
+The report covers regular files in `notes/`, `refs/`, and `raw/`, and the KB's
+top-level Markdown documents. It excludes hidden paths. A deleted file keeps
+its previous contents, and binary or unavailable contents have explicit states.
+
 ## Local Explorer
+
+On a Linux host with the Explorer user service installed, use
+`knowbox server enable` to start the read-only website and enable it for future
+boots. `knowbox server status` shows its service state and local address.
+`knowbox server disable` stops it and turns off automatic startup.
+The `knowbox-server` README covers the one-time systemd setup, including user
+lingering for startup before login. CLI commands work independently of the website.
 
 The Explorer website ships from the separate `knowbox-server` project.
 Download or build its static bundle, then run

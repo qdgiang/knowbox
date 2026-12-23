@@ -125,6 +125,50 @@ fn cli_reports_a_major_minor_release_version() -> io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn server_switch_controls_the_user_service_without_opening_a_kb() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = sandbox()?;
+    let stub = sandbox.path().join("systemctl");
+    fs::write(
+        &stub,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit \"${TEST_EXIT:-0}\"\n",
+    )?;
+    fs::set_permissions(stub, fs::Permissions::from_mode(0o700))?;
+    for (action, message) in [
+        (
+            "enable",
+            "Explorer enabled. Run 'knowbox server status' for the address.",
+        ),
+        ("disable", "Explorer disabled."),
+    ] {
+        let output = command(&sandbox)
+            .env("PATH", sandbox.path())
+            .args(["server", action])
+            .output()?;
+        assert_success(&output, action);
+        assert_eq!(
+            output.stdout,
+            format!("--user\n{action}\n--now\nknowbox-explorer.service\n{message}\n").as_bytes()
+        );
+        let protected = command(&sandbox)
+            .env("PATH", sandbox.path())
+            .args(["--no-write", "server", action])
+            .output()?;
+        assert_eq!(protected.status.code(), Some(2));
+        assert!(protected.stdout.is_empty());
+    }
+    let failed = command(&sandbox)
+        .env("PATH", sandbox.path())
+        .env("TEST_EXIT", "1")
+        .args(["--no-write", "server", "status"])
+        .output()?;
+    assert_eq!(failed.status.code(), Some(1));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn interactive_new(sandbox: &TempDir, root: &Path, script: &str) -> io::Result<Output> {
     use std::os::unix::fs::PermissionsExt;
 

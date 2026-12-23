@@ -158,6 +158,19 @@ pub(super) fn read(root: &KbRoot, route: &str, query: &Query) -> Result<Reply> {
         "/api/usage" => value(usage::summary(root)?)?,
         "/api/graph" => value(browse::graph(root, read)?)?,
         "/api/timeline" => value(history::timeline(root, read)?)?,
+        "/api/changes" => match git::changes::page(root, query.get("cursor"), query.get("since")) {
+            Ok(report) => value(report)?,
+            Err(error) => return change_error(error),
+        },
+        "/api/change" => {
+            let (Some(path), Some(revision)) = (query.get("path"), query.get("revision")) else {
+                return Ok(Reply::error(400, "a path and revision are required"));
+            };
+            match git::changes::detail(root, path, revision) {
+                Ok(report) => value(report)?,
+                Err(error) => return change_error(error),
+            }
+        }
         "/api/refs" => value(browse::refs(root, query.get("filter").unwrap_or(""), read)?)?,
         "/api/ref" => {
             let Some(path) = query.get("path") else {
@@ -189,6 +202,18 @@ pub(super) fn read(root: &KbRoot, route: &str, query: &Query) -> Result<Reply> {
         data.insert("inventory_warnings".into(), serde_json::to_value(warnings)?);
     }
     Reply::json(200, &data)
+}
+
+fn change_error(error: anyhow::Error) -> Result<Reply> {
+    use git::changes::ReadError;
+
+    let status = match error.downcast_ref::<ReadError>() {
+        Some(ReadError::Cursor | ReadError::Baseline | ReadError::Selection) => 400,
+        Some(ReadError::Moved) => 409,
+        Some(ReadError::NotFound) => 404,
+        None => return Err(error),
+    };
+    Ok(Reply::error(status, &error.to_string()))
 }
 
 fn value(report: impl Serialize) -> Result<serde_json::Map<String, serde_json::Value>> {

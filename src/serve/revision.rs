@@ -28,7 +28,7 @@ pub(super) enum View {
 impl View {
     pub(super) fn parse(name: &str) -> Option<Self> {
         Some(match name {
-            "home" => Self::Home,
+            "home" | "changes" => Self::Home,
             "search" => Self::Search,
             "note" => Self::Note,
             "graph" => Self::Graph,
@@ -43,16 +43,17 @@ impl View {
 
     fn directories(self) -> &'static [&'static str] {
         match self {
-            Self::Home | Self::Review | Self::Insights => &["notes", "raw", "refs"],
+            Self::Review | Self::Insights => &["notes", "raw", "refs"],
             Self::Note | Self::Graph | Self::Timeline => &["notes", "raw"],
             Self::Search | Self::Refs => &["notes", "refs"],
             Self::Agent => &["notes"],
+            Self::Home => &[],
         }
     }
 
     fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Home | Self::Insights => &[
+            Self::Insights => &[
                 "log.md",
                 "index.md",
                 ".kb.db",
@@ -83,13 +84,16 @@ impl View {
             ],
             Self::Note | Self::Timeline => &["log.md"],
             Self::Graph => &[".kb-embed.json"],
-            Self::Refs => &[],
+            Self::Home | Self::Refs => &[],
             Self::Agent => &["index.md", "log.md"],
         }
     }
 }
 
 pub(super) fn read(root: &KbRoot, view: View, inventory: &mut Inventory<'_>) -> Result<String> {
+    if matches!(view, View::Home) {
+        return git::changes::revision(root);
+    }
     let mut digest = Sha1::new();
     digest.update(Zoned::now().date().to_string());
     let status = match git::status(root) {
@@ -119,7 +123,7 @@ pub(super) fn read(root: &KbRoot, view: View, inventory: &mut Inventory<'_>) -> 
     }
     if matches!(
         view,
-        View::Home | View::Note | View::Review | View::Agent | View::Insights
+        View::Note | View::Review | View::Agent | View::Insights
     ) {
         let dir = root.path().join(".kb-usage");
         if inventory.directory(&dir)? {
@@ -136,7 +140,7 @@ pub(super) fn read(root: &KbRoot, view: View, inventory: &mut Inventory<'_>) -> 
     }
     if matches!(
         view,
-        View::Graph | View::Review | View::Home | View::Search | View::Insights
+        View::Graph | View::Review | View::Search | View::Insights
     ) {
         digest.update(
             std::env::var_os("KNOWBOX_EMBED_MODEL")

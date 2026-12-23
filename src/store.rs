@@ -256,6 +256,94 @@ pub(crate) fn open_read(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+pub(crate) fn open_relative_regular(root: &Path, relative: &Path) -> io::Result<Option<File>> {
+    let mut parts = relative.components().peekable();
+    #[cfg(unix)]
+    let mut directory = {
+        use rustix::fs::{Mode, OFlags, open};
+        open(
+            root,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?
+    };
+    #[cfg(windows)]
+    let mut directories = vec![open_directory_for_child(root)?];
+    #[cfg(windows)]
+    let mut current = root.to_path_buf();
+    while let Some(part) = parts.next() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid relative file path",
+            ));
+        };
+        let is_file = parts.peek().is_none();
+        #[cfg(unix)]
+        {
+            use rustix::fs::{Mode, OFlags, openat};
+            use rustix::io::Errno;
+
+            let kind = if is_file {
+                OFlags::NONBLOCK
+            } else {
+                OFlags::DIRECTORY
+            };
+            let opened = match openat(
+                &directory,
+                name,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | kind,
+                Mode::empty(),
+            ) {
+                Ok(file) => file,
+                Err(Errno::LOOP | Errno::NOENT | Errno::NOTDIR) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            if is_file {
+                let file = File::from(opened);
+                return Ok(file.metadata()?.is_file().then_some(file));
+            }
+            directory = opened;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+
+            const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            current.push(name);
+            let opened = if is_file {
+                File::options()
+                    .read(true)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+                    .open(&current)
+            } else {
+                open_directory_for_child(&current)
+            };
+            let file = match opened {
+                Ok(file) => file,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound
+                            | io::ErrorKind::NotADirectory
+                            | io::ErrorKind::InvalidInput
+                    ) =>
+                {
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            };
+            if is_file {
+                let metadata = file.metadata()?;
+                return Ok((metadata.is_file() && !redirected(&metadata)).then_some(file));
+            }
+            directories.push(file);
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     open_read(path)?.read_to_end(&mut bytes)?;

@@ -5,6 +5,7 @@ Rust workspace. The toolchain is pinned in `rust-toolchain.toml`; cargo picks it
 ## First
 - Load the `rust` skill before you write, change or review Rust here.
 - `knowbox` is a binary for a Markdown knowledge base on Linux, native Windows, and macOS.
+- If `AGENTS.local.md` exists, read it and follow its machine-specific steps.
 - Test commands against disposable roots only. Never point the development binary at the live `~/knowbox`.
 
 ## Agent note changes

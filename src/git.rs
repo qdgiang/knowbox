@@ -1,3 +1,4 @@
+pub(crate) mod changes;
 mod churn;
 pub(crate) mod history;
 mod process;

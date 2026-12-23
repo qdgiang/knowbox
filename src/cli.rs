@@ -79,6 +79,25 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List recent changes to knowledge-base files.
+    Changes {
+        /// Continue from a cursor printed by the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+        /// Flag commits outside the history of this revision.
+        #[arg(long)]
+        since: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the patch and available file contents for one change.
+    Change {
+        path: String,
+        #[arg(long)]
+        revision: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Show Git head, branch, and working tree state.
     Status {
         #[arg(long)]
@@ -86,6 +105,9 @@ pub(crate) enum Command {
     },
     /// Launch the local Knowbox Explorer.
     Serve(crate::serve::Options),
+    /// Control the persistent read-only Explorer (Linux systemd user service).
+    #[command(subcommand)]
+    Server(crate::server::Action),
     /// List notes, optionally filtered by domain or type.
     List {
         #[arg(long)]
@@ -277,6 +299,10 @@ impl Command {
             | Self::Sweep
             | Self::RawMark { .. }
             | Self::Embed { .. } => true,
+            Self::Server(action) => match action {
+                crate::server::Action::Enable | crate::server::Action::Disable => true,
+                crate::server::Action::Status => false,
+            },
             Self::Usage { rollup, .. } => *rollup,
             Self::Search { .. }
             | Self::Show { .. }
@@ -284,6 +310,8 @@ impl Command {
             | Self::Graph { .. }
             | Self::History { .. }
             | Self::Timeline { .. }
+            | Self::Changes { .. }
+            | Self::Change { .. }
             | Self::Status { .. }
             | Self::Serve(_)
             | Self::List { .. }
