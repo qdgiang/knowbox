@@ -5,14 +5,34 @@
     "kb-0014",
     "kb-0051",
     "kb-0040",
-    "kb-0075"
+    "kb-0075",
+    "kb-0002",
+    "kb-0003",
+    "kb-0060"
   ],
   "pytest fixture scope": [
     "kb-0006",
-    "kb-0028"
+    "kb-0028",
+    "kb-0076",
+    "kb-0051",
+    "kb-0066",
+    "kb-0032",
+    "kb-0055",
+    "kb-0065",
+    "kb-0069",
+    "kb-0067"
   ],
   "docker layer cache": [
-    "kb-0018"
+    "kb-0018",
+    "kb-0050",
+    "kb-0041",
+    "kb-0017",
+    "kb-0079",
+    "kb-0077",
+    "kb-0019",
+    "kb-0020",
+    "kb-0047",
+    "kb-0070"
   ],
   "consoleblank": [
     "kb-0016"
@@ -21,12 +41,19 @@
     "kb-0015"
   ],
   "usr local bin": [
+    "kb-0051",
     "kb-0013",
-    "kb-0036"
+    "kb-0036",
+    "kb-0011",
+    "kb-0039",
+    "kb-0054",
+    "kb-0045"
   ],
   "widget-factory project": [
     "kb-0032",
-    "kb-0074"
+    "kb-0074",
+    "kb-0039",
+    "kb-0019"
   ],
   "FTS5 bm25 index": [
     "kb-0002",
@@ -34,25 +61,53 @@
     "kb-0023",
     "kb-0030",
     "kb-0069",
-    "kb-0031"
+    "kb-0031",
+    "kb-0025",
+    "kb-0046",
+    "kb-0048"
   ],
   "nginx reverse proxy routing": [
-    "kb-0021"
+    "kb-0021",
+    "kb-0022",
+    "kb-0030",
+    "kb-0045",
+    "kb-0031"
   ],
   "docker group root equivalent": [
-    "kb-0017"
+    "kb-0017",
+    "kb-0045",
+    "kb-0043",
+    "kb-0018",
+    "kb-0077",
+    "kb-0019",
+    "kb-0020",
+    "kb-0050",
+    "kb-0067"
   ],
   "logind lid close suspend": [
     "kb-0012"
   ],
   "dnf package install policy": [
-    "kb-0036"
+    "kb-0036",
+    "kb-0004",
+    "kb-0013",
+    "kb-0018",
+    "kb-0050"
   ],
   "tmux detach session": [
-    "kb-0037"
+    "kb-0037",
+    "kb-0010",
+    "kb-0038",
+    "kb-0074",
+    "kb-0028",
+    "kb-0073",
+    "kb-0006",
+    "kb-0015",
+    "kb-0016"
   ],
   "staged proposal promotion": [
-    "kb-0033"
+    "kb-0033",
+    "kb-0050"
   ],
   "settings.json": [
     "kb-0025",

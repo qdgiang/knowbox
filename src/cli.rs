@@ -26,7 +26,7 @@ pub(crate) enum Command {
         /// Target directory (defaults to ~/knowbox).
         dir: Option<PathBuf>,
     },
-    /// Rebuild index.md and the SQLite full-text index.
+    /// Rebuild the topic map (index.md) and the full-text index.
     Reindex,
     /// Search notes, falling back to typo correction and reference headings.
     Search {
@@ -64,22 +64,26 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Show all notes and their authored graph edges.
+    #[command(hide = true)]
     Graph {
         #[arg(long)]
         json: bool,
     },
     /// Report the activity and Git history of one note.
+    #[command(hide = true)]
     History {
         id_or_slug: String,
         #[arg(long)]
         json: bool,
     },
     /// Show knowledge-base events in journal order.
+    #[command(hide = true)]
     Timeline {
         #[arg(long)]
         json: bool,
     },
     /// List recent changes to knowledge-base files.
+    #[command(hide = true)]
     Changes {
         /// Continue from a cursor printed by the previous page.
         #[arg(long)]
@@ -91,6 +95,7 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Show the patch and available file contents for one change.
+    #[command(hide = true)]
     Change {
         path: String,
         #[arg(long)]
@@ -99,6 +104,7 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Show Git head, branch, and working tree state.
+    #[command(hide = true)]
     Status {
         #[arg(long)]
         json: bool,
@@ -174,8 +180,6 @@ pub(crate) enum Command {
         #[arg(long, value_name = "KEY")]
         request_id: Option<String>,
     },
-    /// Preview the next available note ID.
-    NextId,
     /// Stamp a note's updated date; leaves the change for sweep or the next commit.
     Touch { id_or_slug: String },
     /// Record verification of one or more notes.
@@ -242,11 +246,6 @@ pub(crate) enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Search the stored embeddings with a provider-generated query vector.
-    Vsearch {
-        #[arg(required = true, value_name = "QUERY")]
-        query: Vec<String>,
-    },
     /// Report similar live-note pairs as review candidates, not verdicts.
     Conflicts {
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..))]
@@ -257,6 +256,7 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Show a budgeted brief for a project and host.
+    #[command(hide = true)]
     Context {
         #[arg(long)]
         project: String,
@@ -268,6 +268,7 @@ pub(crate) enum Command {
         json: bool,
     },
     /// Map notes using the local embeddings or the authored link graph.
+    #[command(hide = true)]
     Map {
         #[arg(long)]
         json: bool,
@@ -276,11 +277,13 @@ pub(crate) enum Command {
         project_misses: bool,
     },
     /// Read daily health measurements.
+    #[command(hide = true)]
     Metrics {
         #[arg(long)]
         json: bool,
     },
     /// Print the installed version.
+    #[command(hide = true)]
     Version,
 }
 
@@ -319,10 +322,8 @@ impl Command {
             | Self::Refs { .. }
             | Self::Stale { .. }
             | Self::Churn { .. }
-            | Self::NextId
             | Self::Lint { .. }
             | Self::RawBacklog { .. }
-            | Self::Vsearch { .. }
             | Self::Conflicts { .. }
             | Self::Context { .. }
             | Self::Map { .. }
@@ -372,6 +373,7 @@ mod tests {
         let cli = Cli::command();
         let commands = cli
             .get_subcommands()
+            .filter(|command| !command.is_hide_set())
             .map(clap::Command::get_name)
             .collect::<BTreeSet<_>>();
         assert_eq!(documented, commands);

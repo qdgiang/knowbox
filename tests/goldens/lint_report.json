@@ -9,7 +9,7 @@
   "warnings": [
     "WARN  notes/kb-0067-no-triggers-one.md: missing triggers: (WHEN should an agent read this?)",
     "WARN  notes/kb-0068-no-triggers-two.md: missing triggers: (WHEN should an agent read this?)",
-    "WARN  notes/kb-0069-long-summary-note.md: summary 299 chars (>220; it is the index line)"
+    "WARN  notes/kb-0069-long-summary-note.md: summary 299 chars (>220; search prints it whole)"
   ],
   "summary": [
     "5 errors, 3 warnings across 86 notes"

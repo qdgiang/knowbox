@@ -23,7 +23,6 @@ fn command(root: &Path, args: &[&str]) -> Command {
         .env("USERPROFILE", root)
         .env("KNOWBOX_ROOT", root)
         .env("KNOWBOX_EMBED_MODEL", MODEL)
-        .env("KNOWBOX_NO_RECENCY", "1")
         .args(args)
         .stdin(Stdio::null());
     #[cfg(windows)]
@@ -483,7 +482,7 @@ fn seed_store(root: &Path, entries: &[(&str, [f64; 2])]) -> io::Result<()> {
 }
 
 #[test]
-fn exact_search_is_offline_and_partial_search_obeys_fusion_switch() -> anyhow::Result<()> {
+fn search_with_a_matching_word_is_offline_and_prints_the_summary() -> anyhow::Result<()> {
     let tmp = sandbox()?;
     let root = tmp.path();
     note(root, "kb-0001", "Alpine", "First summary", "active")?;
@@ -491,50 +490,49 @@ fn exact_search_is_offline_and_partial_search_obeys_fusion_switch() -> anyhow::R
     ok(&command(root, &["reindex"]).output()?);
     seed_store(root, &[("kb-0001", [1., 0.]), ("kb-0002", [1., 0.])])?;
 
-    let (exact, inputs) = run(root, &mut command(root, &["search", "alpine"]), &[])?;
-    ok(&exact);
-    assert_eq!(inputs, Vec::<Value>::new());
-    assert_eq!(ids(std::str::from_utf8(&exact.stdout)?), ["kb-0001"]);
-
-    let args = ["search", "alpine", "qzxwplnr"];
-    let (disabled, inputs) = run(
-        root,
-        command(root, &args).env("KNOWBOX_NO_FUSION", "1"),
-        &[],
-    )?;
-    ok(&disabled);
-    assert_eq!(inputs, Vec::<Value>::new());
-    let disabled = std::str::from_utf8(&disabled.stdout)?;
-    assert_eq!(ids(disabled), ["kb-0001"]);
-    assert_eq!(
-        disabled.lines().next(),
-        Some("(partial match — no note contains all query terms)")
-    );
-
-    let (enabled, inputs) = run(
-        root,
-        &mut command(root, &args),
-        &[(200, vectors(&[(0, [1., 0.])]))],
-    )?;
-    ok(&enabled);
-    assert_eq!(inputs, [json!(["alpine qzxwplnr"])]);
-    let enabled = std::str::from_utf8(&enabled.stdout)?;
-    assert_eq!(ids(enabled), ["kb-0001", "kb-0002"]);
-    assert_eq!(
-        enabled.lines().nth(1),
-        Some("(hybrid re-rank: lexical + semantic agreement)")
-    );
-    assert!(
-        enabled
-            .lines()
-            .any(|line| line == "kb-0002  notes/kb-0002-fixture.md (semantic-only)")
-    );
+    for query in ["alpine", "alpine qzxwplnr"] {
+        let (output, inputs) = run(root, &mut command(root, &["search", query]), &[])?;
+        ok(&output);
+        assert_eq!(inputs, Vec::<Value>::new());
+        assert_eq!(
+            std::str::from_utf8(&output.stdout)?,
+            "kb-0001  notes/kb-0001-fixture.md\n    Alpine\n    First summary\n\n"
+        );
+    }
     Ok(())
 }
 
 #[test]
-fn lexical_miss_filters_at_point_four_but_explicit_vsearch_returns_lower_scores()
--> anyhow::Result<()> {
+fn search_ranks_notes_that_miss_a_word_and_matches_word_stems() -> anyhow::Result<()> {
+    let tmp = sandbox()?;
+    let root = tmp.path();
+    note(root, "kb-0001", "Install Alpine", "First summary", "active")?;
+    note(
+        root,
+        "kb-0002",
+        "Alpine and cedar",
+        "Second summary",
+        "active",
+    )?;
+    note(root, "kb-0003", "Birch", "Third summary", "active")?;
+    ok(&command(root, &["reindex"]).output()?);
+    for (query, expected) in [
+        ("alpine cedar", &["kb-0002", "kb-0001"][..]),
+        ("installing", &["kb-0001"]),
+    ] {
+        let output = command(root, &["search", "--local", query]).output()?;
+        ok(&output);
+        assert_eq!(
+            ids(std::str::from_utf8(&output.stdout)?),
+            expected,
+            "{query}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn lexical_miss_filters_at_point_four() -> anyhow::Result<()> {
     let tmp = sandbox()?;
     let root = tmp.path();
     note(root, "kb-0001", "Alpine", "First summary", "active")?;
@@ -564,21 +562,6 @@ fn lexical_miss_filters_at_point_four_but_explicit_vsearch_returns_lower_scores(
         std::str::from_utf8(&usage.stdout)?
             .lines()
             .any(|line| line.ends_with("\tsemantic\t1"))
-    );
-
-    let (explicit, inputs) = run(
-        root,
-        &mut command(root, &["vsearch", "qzxwplnr", "bltvjxqp"]),
-        &replies,
-    )?;
-    ok(&explicit);
-    assert_eq!(inputs, [json!([query])]);
-    let explicit = std::str::from_utf8(&explicit.stdout)?;
-    assert_eq!(ids(explicit), ["kb-0001", "kb-0002"]);
-    assert!(
-        explicit
-            .lines()
-            .any(|line| line == "kb-0002  notes/kb-0002-fixture.md  [0.371]")
     );
     Ok(())
 }
@@ -700,7 +683,7 @@ fn search_switches_control_correction_and_provider_calls_per_query() -> anyhow::
     seed_store(root, &[("kb-0001", [1., 0.]), ("kb-0002", [1., 0.])])?;
 
     for (query, expected) in [
-        ("alpine qzxwplnr", "partial"),
+        ("alpine qzxwplnr", "lexical"),
         ("qzxwplnr", "miss"),
         ("alpinez", "typo"),
     ] {
@@ -748,12 +731,11 @@ fn search_switches_control_correction_and_provider_calls_per_query() -> anyhow::
     assert_eq!(value["hits"][0]["cosine"], 1.0);
     assert_eq!(value["hits"][0]["cosine_rank"], 1);
     assert_eq!(value["hits"][0]["bm25_rank"], Value::Null);
-    assert_eq!(value["hits"][0]["fused_rank"], Value::Null);
     Ok(())
 }
 
 #[test]
-fn search_json_preserves_independent_lexical_cosine_and_fused_ranks() -> anyhow::Result<()> {
+fn search_json_is_repeatable_and_carries_summary_and_snippet() -> anyhow::Result<()> {
     let tmp = sandbox()?;
     let root = tmp.path();
     note(root, "kb-0001", "Alpine", "First summary", "active")?;
@@ -761,35 +743,32 @@ fn search_json_preserves_independent_lexical_cosine_and_fused_ranks() -> anyhow:
     ok(&command(root, &["reindex"]).output()?);
     seed_store(root, &[("kb-0001", [3., 4.]), ("kb-0002", [1., 0.])])?;
 
-    let mut previous = None;
     for _ in 0..2 {
-        let query = "alpine qzxwplnr";
         let (output, requests) = run(
             root,
-            &mut command(root, &["search", "--json", query]),
-            &[(200, vectors(&[(0, [1., 0.])]))],
+            &mut command(root, &["search", "--json", "alpine qzxwplnr"]),
+            &[],
         )?;
         ok(&output);
-        assert_eq!(requests, [json!([query])]);
-        let value: Value = serde_json::from_slice(&output.stdout)?;
-        assert_eq!(value["rerank"], "agreement");
+        assert_eq!(requests, Vec::<Value>::new());
         assert_eq!(
-            value["hits"],
-            json!([
-                { "id": "kb-0001", "path":"notes/kb-0001-fixture.md","title":"Alpine","snippet":"Body.", "match_kind":"partial","bm25_rank":1, "cosine":0.6,"cosine_rank":2,"fused_rank":1 },
-                { "id": "kb-0002", "path":"notes/kb-0002-fixture.md","title":"Birch","snippet":"Second summary","match_kind":"semantic_only","bm25_rank":null,"cosine":1.0,"cosine_rank":1,"fused_rank":2 }
-            ])
+            serde_json::from_slice::<Value>(&output.stdout)?,
+            json!({
+                "status": "ok", "layer": "lexical", "index_status": "fresh",
+                "hits": [{
+                    "id": "kb-0001", "path": "notes/kb-0001-fixture.md", "title": "Alpine",
+                    "summary": "First summary", "snippet": "Body.", "match_kind": "lexical",
+                    "bm25_rank": 1, "cosine": null, "cosine_rank": null
+                }],
+                "corrections": [], "refs": [], "expanded": [], "expansion_error": null
+            })
         );
-        if let Some(before) = previous {
-            assert_eq!(output.stdout, before);
-        }
-        previous = Some(output.stdout);
     }
     Ok(())
 }
 
 #[test]
-fn search_text_keeps_original_banners_snippets_and_expansion_bytes() -> anyhow::Result<()> {
+fn search_text_keeps_banners_snippets_and_expansion_bytes() -> anyhow::Result<()> {
     let tmp = sandbox()?;
     let root = tmp.path();
     fs::create_dir(root.join("refs"))?;
@@ -808,17 +787,17 @@ fn search_text_keeps_original_banners_snippets_and_expansion_bytes() -> anyhow::
     fs::write(root.join("notes/kb-0003-fixture.md"), "---\nid: kb-0003\n")?;
     ok(&command(root, &["reindex"]).output()?);
     let alpine = "kb-0001  notes/kb-0001-fixture.md\n    Alpine\n    Body.\n\n";
-    let partial = format!("(partial match — no note contains all query terms)\n{alpine}");
+    let miss = "no matches. try: a synonym | broader term | `knowbox list`\n";
     for (args, expected) in [
         (vec!["--expand", "kb-0001"], format!("{alpine}(graph neighbours of top hits — depth 1, opt-in --expand:)\n    kb-0002  notes/kb-0002-fixture.md (superseded)\n        via supersedes: kb-0001 — Birch\n")),
         (vec!["KB-0002"], "kb-0002  notes/kb-0002-fixture.md ⚠SUPERSEDED\n    Birch\n    Old.\n\n".into()),
         (vec!["kb-0003"], "kb-0003  notes/kb-0003-fixture.md ⚠MALFORMED\n    unterminated frontmatter — `knowbox show` prints it raw\n\n".into()),
         (vec!["alpine"], alpine.into()),
-        (vec!["alpi", "quokka"], partial.clone()),
-        (vec!["lpi"], partial),
+        (vec!["alpi", "quokka"], alpine.into()),
+        (vec!["lpi"], miss.into()),
         (vec!["alpinez"], format!("(typo-corrected: 'alpinez'→'alpine')\n{alpine}")),
         (vec!["vintagemonad"], "refs/ mentions (not FTS-indexed — find the section-map note via `knowbox search` on the doc title):\n    refs/source.md: Vintagemonad / Vintagemonad runs\n".into()),
-        (vec!["qzxqw"], "no matches. try: a synonym | broader term | `knowbox list`\n".into()),
+        (vec!["qzxqw"], miss.into()),
     ] {
         let output = command(root, &["search"]).args(&args).output()?;
         ok(&output);

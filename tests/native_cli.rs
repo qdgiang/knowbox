@@ -750,9 +750,9 @@ fn interrupted_git_commit_resumes_related_creation_without_a_second_id() -> anyh
         git(&sandbox, &root, &["rev-list", "--count", "HEAD"])?.trim(),
         "3"
     );
-    let next = git_backed(&sandbox, &root, &["next-id"])?;
-    assert_success(&next, "next available ID");
-    assert_eq!(next.stdout, b"kb-0003\n");
+    let list = git_backed(&sandbox, &root, &["list"])?;
+    assert_success(&list, "list allocated IDs");
+    assert_eq!(note_ids(&list), ["kb-0001", "kb-0002"]);
     assert_success(
         &git_backed(&sandbox, &root, &request)?,
         "replay published result",
@@ -1182,7 +1182,7 @@ fn status_read_skips_external_filters() -> anyhow::Result<()> {
 }
 
 #[test]
-fn frozen_index_bytes_and_legacy_ranked_ids_are_stable() -> io::Result<()> {
+fn frozen_index_bytes_and_ranked_ids_are_stable() -> io::Result<()> {
     let sandbox = sandbox()?;
     let root = sandbox.path().join("frozen corpus");
     install_frozen_corpus(&root)?;
@@ -1751,7 +1751,7 @@ fn usage_records_reads_and_search_outcomes_once_across_rollups() -> io::Result<(
     assert_eq!(rows[1]["verb"], "expand");
     for (row, layer) in rows[2..]
         .iter()
-        .zip(["id", "lexical", "partial", "typo", "refs", "miss"])
+        .zip(["id", "lexical", "lexical", "typo", "refs", "miss"])
     {
         assert_eq!(row["verb"], "search");
         assert_eq!(row["layer"], layer);

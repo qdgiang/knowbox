@@ -433,7 +433,7 @@ impl Findings {
             self.warning(
                 "summary_length",
                 loc,
-                format!("{rel}: summary {chars} chars (>220; it is the index line)"),
+                format!("{rel}: summary {chars} chars (>220; search prints it whole)"),
             );
         }
         if summary.contains("TODO") {
@@ -538,7 +538,14 @@ impl Findings {
     }
 
     fn missing_successor(&mut self, location: Location<'_>) {
-        self.warning("missing_successor", location, format!("{}: superseded but no note lists it in supersedes: (no successor — index flag stays bare)", location.path.unwrap_or_default()));
+        self.warning(
+            "missing_successor",
+            location,
+            format!(
+                "{}: superseded but no note lists it in supersedes: (no successor)",
+                location.path.unwrap_or_default()
+            ),
+        );
     }
 
     fn check_notes(
@@ -638,7 +645,7 @@ impl Findings {
 
     fn freshness(&mut self, report: index::Freshness) {
         if report.db_missing {
-            self.error("index_db_missing", ".kb.db".into(), "index/DB stale: FTS db missing, corrupt, or pre-kb_meta schema → run `knowbox reindex`".into());
+            self.error("index_db_missing", ".kb.db".into(), "index/DB stale: FTS db missing, corrupt, or from an older version → run `knowbox reindex`".into());
         }
         if !report.drifted.is_empty() {
             let mut shown = report.drifted[..report.drifted.len().min(5)].join(", ");
@@ -654,21 +661,7 @@ impl Findings {
                 ),
             );
         }
-        if !report.orphans.is_empty() {
-            self.error(
-                "index_orphans",
-                "index.md".into(),
-                format!(
-                    "index.md orphan entries: {} — no note on disk → run `knowbox reindex`",
-                    report.orphans.join(", ")
-                ),
-            );
-        }
-        if report.index_drift
-            && !report.db_missing
-            && report.drifted.is_empty()
-            && report.orphans.is_empty()
-        {
+        if report.index_drift && !report.db_missing && report.drifted.is_empty() {
             self.error(
                 "index_markdown_drift",
                 "index.md".into(),

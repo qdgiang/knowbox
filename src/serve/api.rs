@@ -33,7 +33,7 @@ pub(super) fn read(root: &KbRoot, route: &str, query: &Query) -> Result<Reply> {
                 Ok(options) => options,
                 Err(error) => return Ok(Reply::error(400, &error.to_string())),
             };
-            value(search::run(root, text, options, Zoned::now().date(), read)?)?
+            value(search::run(root, text, options, read)?)?
         }
         "/api/note" => {
             let report = match (query.get("id"), query.get("path")) {

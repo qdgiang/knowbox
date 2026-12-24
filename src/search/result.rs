@@ -13,8 +13,6 @@ use crate::usage::{Layer, ReadEvent};
 pub(crate) enum MatchKind {
     Id,
     Lexical,
-    Partial,
-    Trigram,
     Typo,
     SemanticOnly,
 }
@@ -24,7 +22,6 @@ pub(crate) struct Ranks {
     pub(crate) bm25_rank: Option<usize>,
     pub(crate) cosine: Option<f64>,
     pub(crate) cosine_rank: Option<usize>,
-    pub(crate) fused_rank: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -32,6 +29,7 @@ pub(crate) struct Hit {
     pub(crate) id: String,
     pub(crate) path: String,
     pub(crate) title: String,
+    pub(crate) summary: String,
     pub(crate) snippet: String,
     pub(crate) match_kind: MatchKind,
     #[serde(flatten)]
@@ -59,21 +57,12 @@ pub(super) enum IndexStatus {
     TemporarySnapshot,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum Rerank {
-    Agreement,
-    Recency,
-}
-
 #[derive(Debug, Serialize)]
 pub(crate) struct Answer {
     pub(super) layer: Layer,
     pub(super) index_status: IndexStatus,
     pub(super) hits: Vec<Hit>,
-    pub(super) partial: bool,
     pub(super) corrections: Vec<Correction>,
-    pub(super) rerank: Option<Rerank>,
     pub(super) refs: Vec<RefHit>,
     pub(super) expanded: Vec<SearchNeighbor>,
     pub(super) expansion_error: Option<String>,
@@ -85,9 +74,7 @@ impl Answer {
             layer,
             index_status,
             hits: Vec::new(),
-            partial: false,
             corrections: Vec::new(),
-            rerank: None,
             refs: Vec::new(),
             expanded: Vec::new(),
             expansion_error: None,
@@ -108,16 +95,6 @@ impl Answer {
                 .map(|fix| format!("'{}'→'{}'", fix.from, fix.to))
                 .collect();
             writeln!(out, "(typo-corrected: {})", fixes.join(", "))?;
-        }
-        if self.partial {
-            writeln!(out, "(partial match — no note contains all query terms)")?;
-        }
-        if let Some(rerank) = self.rerank {
-            let label = match rerank {
-                Rerank::Agreement => "(hybrid re-rank: lexical + semantic agreement)",
-                Rerank::Recency => "(hybrid re-rank: lexical + semantic + recency)",
-            };
-            writeln!(out, "{label}")?;
         }
         match self.layer {
             Layer::Miss => writeln!(
@@ -186,15 +163,17 @@ impl Hit {
                 display_id.as_str(),
                 if *superseded { " ⚠SUPERSEDED" } else { "" },
             ),
-            None if self.match_kind == MatchKind::SemanticOnly => {
-                (self.id.as_str(), " (semantic-only)")
-            }
             None => (self.id.as_str(), ""),
+        };
+        let about = if self.summary.is_empty() {
+            &self.snippet
+        } else {
+            &self.summary
         };
         writeln!(
             out,
-            "{id}  {}{label}\n    {}\n    {}\n",
-            self.path, self.title, self.snippet
+            "{id}  {}{label}\n    {}\n    {about}\n",
+            self.path, self.title
         )
     }
 }

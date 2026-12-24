@@ -24,21 +24,22 @@ version of the OS on the named release runner. [Knowbox releases](https://github
 
 Compare the archive's hash to its line in `SHA256SUMS` before extracting it.
 Use `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm
-SHA256` in PowerShell. Run `knowbox version` from the extracted binary to check
-the version. Git is needed for a Git-backed KB.
+SHA256` in PowerShell. Run `knowbox --version` from the extracted binary to
+check the version. Git is needed for a Git-backed KB.
 
 ### Build from source
 
-Build with `cargo build --locked` from this directory; the pinned toolchain
-comes from `rust-toolchain.toml`. Building bundled SQLite requires the platform's
-C toolchain (the MSVC tools on Windows). The binary is in `target/debug/`
-(`knowbox.exe` on Windows).
+Build with `cargo build --locked --release` from this directory; the pinned
+toolchain comes from `rust-toolchain.toml`. Building bundled SQLite requires the
+platform's C toolchain (the MSVC tools on Windows). The binary is in
+`target/release/` (`knowbox.exe` on Windows). A build without `--release` works
+but searches several times slower.
 
 On Windows, install Rust with [rustup](https://rustup.rs/) and Visual Studio
 Build Tools with **Desktop development with C++**. With Git for Windows on
 `Path`, run `cargo test --workspace --locked` before installing your build.
-Copy `target\debug\knowbox.exe` into a folder on your user `Path` and run
-`knowbox version` from a fresh PowerShell window to check which CLI is active.
+Copy `target\release\knowbox.exe` into a folder on your user `Path` and run
+`knowbox --version` from a fresh PowerShell window to check which CLI is active.
 
 Try the port on a new folder or a **disposable copy**. Use separate roots for
 concurrent comparisons with Python because Python search can publish an index.
@@ -97,6 +98,14 @@ before retrying. Per-file atomic replacement is not a multi-file transaction.
 
 ## Index and maintenance
 
+`knowbox search` lists up to ten notes that contain any of the words, best match
+first, with title and summary. It also matches word beginnings and other forms of
+a word, so `installing` finds `install`. Without a match it corrects typos, asks
+the optional embedding provider, then checks the headings of long documents.
+`index.md` is a one-screen topic map: the domains, their number of notes and
+their most used tags. After an upgrade that changes the index format, run
+`knowbox reindex` once.
+
 Search uses a temporary snapshot when the saved index is stale. It reports this
 on stderr and returns results from current notes. Use `knowbox reindex` to refresh
 the saved index. Search misses append to the local `.search-misses.log` when
@@ -141,7 +150,8 @@ recovery files stay local. Existing KBs can apply the
 Add `--json` to `search`, `show`, `expand`, `graph`, `list`, `recent`,
 `refs`, `raw-backlog`, `stale`, `lint`, `history`, `timeline`, `status`, `changes`,
 or `change`.
-Search JSON includes the result layer, per-hit match kind and available ranks.
+Search JSON includes the result layer and, for each hit, the summary, a fragment
+with the matching words marked, the match kind and the available ranks.
 Use `--local` to skip the embedding provider and `--no-fix` to skip typo
 correction. Use `--no-write` on any read to omit usage and miss logging.
 An indexed search in that mode reports `stale_index` with exit status 1
@@ -218,6 +228,10 @@ The default map uses local embeddings, with an authored-link layout when
 usable vectors are absent. Add `--project-misses` to send up to 16 recent
 missed queries to the configured embedding provider.
 
+These three commands, `graph`, `history`, `timeline`, `status`, `changes`,
+`change` and `version` mainly serve the Explorer and scripts. They work as
+described here but are left out of `knowbox --help`.
+
 `sweep` records the first measurement of each local day in
 `.kb-metrics.jsonl`. The measurements stay on the machine. The Explorer
 shows recorded days and gaps. Fenced code is outside the prose word budget,
@@ -234,22 +248,20 @@ or `*`. Lowercase `https_proxy` and `no_proxy` also work. Numeric loopback HTTP
 uses a direct connection. Provider TLS certificates are verified and redirects
 are disabled. Rerun `knowbox embed` after edits to refresh `.kb-embed.json`.
 
-`embed` sends note text to the provider. `vsearch` and degraded `search`
-can send the query; exact lexical and successful typo-corrected searches
-stay offline. `KNOWBOX_NO_FUSION=1` disables partial-match reranking, **not**
-semantic rescue after a full miss. Unset `KNOWBOX_EMBED_URL` to keep all
-searches offline. `KNOWBOX_NO_RECENCY=1` disables age weighting during fusion.
-`conflicts --json` reads the local vectors and returns review candidates, not
-verdicts, without contacting the provider.
+`embed` sends note text to the provider. `search` sends the query only when no
+note contains any of its words, also after typo correction. Use `--local` or
+unset `KNOWBOX_EMBED_URL` to keep searches offline. `conflicts --json` reads the
+local vectors and returns review candidates, not verdicts, without contacting
+the provider.
 
 ## Verification
 
 `scripts/gate.sh full` runs formatting, Clippy, tests, and dependency policy
 checks. CI runs the Rust checks on native Linux, Windows, and macOS runners.
 The tests use disposable roots and local Git remotes. The synthetic `corpus-v1`
-pins generated index bytes, ordered note IDs, and lint findings against the
-Python v4.1.1 baseline. Ranked-ID goldens do not depend on SQLite snippets or
-floating-point scores.
+pins the generated topic map, ordered note IDs, and lint findings. Ranked-ID
+goldens do not depend on SQLite snippets or floating-point scores.
+[Where the expected values come from](tests/PROVENANCE.md)
 
 The port is based on [Python revision `1da7ffdd`](https://github.com/qdgiang/knowbox-python/tree/1da7ffdd70b10d53295199ac8777612c8d90d49b).
 [Migration and rollback](docs/migration.md) and the

@@ -6,7 +6,7 @@ description: Maintain a Markdown knowledge base with Knowbox. Use for ingestion,
 # Knowbox maintenance
 
 Read `SCHEMA.md` at `KNOWBOX_ROOT` or `~/knowbox` before changing notes. Check
-the installed binary with `knowbox version` and use `knowbox COMMAND --help`
+the installed binary with `knowbox --version` and use `knowbox COMMAND --help`
 for current flags. Knowbox releases ship native binaries for Linux, macOS and
 Windows.
 
@@ -44,9 +44,8 @@ Use `knowbox touch`, `knowbox verify`, `knowbox link` or
   claim against its source before using `knowbox verify ID --evidence "…"`.
   `EDITED-SINCE-VERIFY` means the note changed after its last verification.
 - Use `knowbox expand ID` to inspect inbound links. If a note has no links
-  or clear route from the index, sharpen the summary or review it for merger.
-- Keep the routing index around 200 lines. When a domain dominates it, discuss
-  a domain map and its intended coverage before reorganizing the notes.
+  and a search for its topic does not list it, sharpen its title, summary and
+  `triggers:` or review it for merger.
 - Use `knowbox churn --days N` to identify notes with repeated content edits.
   A rapidly changing fact may need a pointer to its live source. Use
   `knowbox raw-backlog` and `knowbox refs` to find open proposals and missing maps.
@@ -79,19 +78,22 @@ Use `knowbox touch`, `knowbox verify`, `knowbox link` or
 
 ## Structured search fallback
 
-Search for a distinctive term after reading the routing index. Treat partial,
-typo-corrected, hybrid and semantic-only hits as leads to verify. Search uses
-lexical matches and trigram substrings, typo correction, gated semantic fusion
-or rescue, then refs filenames and headings. A full miss is recorded locally.
+`knowbox search WORDS` lists up to ten notes that contain any of the words, best
+match first, with title and summary. It matches word beginnings and other forms
+of a word: `installing` finds `install`. The list shows the closest notes, not
+proof of an answer. Judge by the summary, then open the note.
 
-1. Walk nearby links with `knowbox expand ID --depth 2`, or add `--expand`
-   to a lexical search to show links near the top results. Use `knowbox vsearch`
-   for an explicit semantic query when the configured provider is appropriate.
-2. Try a synonym in the routing fields. For example, run
-   `rg -i 'aliases:.*word|triggers:.*word' "$kb_root/notes"` with `kb_root`
-   pointing to the active KB. A distinctive error string or path can also
-   make a better trigram query.
-3. Open matching notes with `knowbox show ID` to confirm the claim. If you
+When no note matches, search corrects typos, asks the embedding provider if one
+is configured, then checks the names and headings of long documents. Treat
+typo-corrected and semantic results as leads to verify. A full miss is recorded
+locally.
+
+1. Try a synonym, a distinctive error string or a path.
+2. Walk nearby links with `knowbox expand ID --depth 2`, or add `--expand` to a
+   search to show links near the top results.
+3. Search does not look inside words. For part of a word, run
+   `rg -i 'part' "$kb_root/notes"` with `kb_root` pointing to the active KB.
+4. Open matching notes with `knowbox show ID` to confirm the claim. If you
    establish a new durable fact, ingest it using the workflow above.
 
 Ordinary indexed searches use a temporary snapshot when the saved index is
@@ -102,17 +104,11 @@ while a writer holds the lock.
 ## CLI reference
 
 - `knowbox init [--no-git] [DIR]` creates a KB.
-- `knowbox reindex` records detected manual edits and publishes `index.md` and the FTS database.
-- `knowbox search QUERY [--expand] [--local] [--no-fix] [--json]` runs layered retrieval.
+- `knowbox reindex` records detected manual edits and publishes the topic map (`index.md`) and the FTS database.
+- `knowbox search QUERY [--expand] [--local] [--no-fix] [--json]` lists up to ten matching notes.
 - `knowbox show ID_OR_SLUG [--json]` prints the note and reports edits since verification.
   Use `show --path PATH` to open the exact path from a JSON result.
 - `knowbox expand ID_OR_SLUG [--depth 1|2] [--json]` reports authored links and backlinks.
-- `knowbox graph --json` reports all notes and authored connections.
-- `knowbox history ID --json` reports a note's history and provenance.
-- `knowbox timeline --json` reports change events across the KB.
-- `knowbox changes --json` pages through changed KB files, including references and pending revisions.
-- `knowbox change PATH --revision REV --json` returns the selected change and its available before and after contents.
-- `knowbox status --json` reports the KB's Git status and last commit.
 - `knowbox serve [--read-only] [--port N]` starts the loopback API.
   Pass `--assets DIRECTORY [--open]` for the separately packaged Explorer.
 - `knowbox server enable|disable|status` controls the persistent read-only Explorer on a configured Linux host.
@@ -127,7 +123,6 @@ while a writer holds the lock.
   Use `--source-stdin` for a complete note or open the editor from a terminal.
 - `knowbox link A B` links both notes.
 - `knowbox verdict A B --verdict KIND --reason TEXT` records a verdict.
-- `knowbox next-id` previews the next ID before allocation.
 - `knowbox touch ID` updates the note's date and leaves the change for `sweep`
   or the next event commit.
 - `knowbox verify ID... --evidence "…"` records a verification.
@@ -141,14 +136,12 @@ while a writer holds the lock.
 - `knowbox raw-mark FILE N --note ID` marks a proposal ingested. Use
   `--rejected "reason"` to record rejection.
 - `knowbox embed [--force]` refreshes the vector cache.
-- `knowbox vsearch QUERY` queries the vector cache with the embedding provider.
 - `knowbox conflicts --json` lists similarity candidates using cached vectors.
   Tune with `--top N` and `--min-cos SCORE`.
-- `knowbox context --project P --host H [--explain]` produces the bounded session brief.
-- `knowbox map --json` reports the knowledge map. `--project-misses` sends recent
-  missed queries to the configured provider for placement.
-- `knowbox metrics --json` reads measured daily lint, trust and backlog counts.
-- `knowbox version` prints the installed version.
+
+Commands that mainly serve the web UI are left out of `knowbox --help` but still
+work: `graph`, `map`, `history`, `timeline`, `changes`, `change`, `status`,
+`metrics`, `context` and `version`. Use `knowbox COMMAND --help` for their flags.
 
 ### Environment
 
@@ -161,8 +154,6 @@ while a writer holds the lock.
 - `KNOWBOX_EMBED_URL` and `KNOWBOX_API_KEY` configure the provider.
   `KNOWBOX_EMBED_MODEL` defaults to `text-embedding-v4`. Unset the URL for
   offline searches.
-- `KNOWBOX_NO_FUSION=1` disables partial-match reranking. Semantic rescue can
-  still run after a miss. `KNOWBOX_NO_RECENCY=1` disables age weighting in fusion.
 - `KNOWBOX_NO_HEARTBEAT=1` disables both lint heartbeat checks.
 - `KNOWBOX_LOCK_TIMEOUT` sets the writer lock wait in seconds, default 120.
 - `EDITOR` selects the editor for an interactive private draft with frontmatter

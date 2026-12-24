@@ -21,7 +21,7 @@ Frontmatter (YAML-ish, one key per line):
   status: draft|active|verified|superseded
   confidence: high|medium|low
   created / updated: YYYY-MM-DD
-  summary: one line — this is the index routing text
+  summary: one line — search prints it under the title
 Optional: tags, aliases, related ([[id]] links), supersedes, source,
 triggers, verified.
 

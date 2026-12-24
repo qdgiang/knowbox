@@ -13,9 +13,8 @@ archive and checksum for your platform. [Download and verification](../README.md
    with a disposable local bare repository before running any Git-backed writer.
    Use separate copies for concurrent comparisons because Python search can
    rebuild the shared index.
-2. Run `knowbox version`, `knowbox lint`, and representative `search` and `show`
-   commands. Use the same embedding configuration if you compare hybrid
-   results, or unset `KNOWBOX_EMBED_URL` to compare offline.
+2. Run `knowbox --version`, `knowbox lint`, and representative `search` and `show`
+   commands. Unset `KNOWBOX_EMBED_URL` to test offline.
 3. Run a write, then check the resulting Markdown bytes, `log.md`, `git status`,
    and the local commit. Run `sweep` if testing a remote. Confirm that `touch`
    alone does not commit and that an intentional push failure leaves a local
@@ -41,6 +40,10 @@ archive and checksum for your platform. [Download and verification](../README.md
 - Malformed embedding batches do not overwrite the cache. Remote embedding
   endpoints use HTTPS and accept a CONNECT proxy via `HTTPS_PROXY` and
   `NO_PROXY`. Redirects are refused.
+- Since 1.8, search ranks every note that contains any of the words or another
+  form of them. It no longer looks for all words first, matches text inside a
+  word, or re-orders results with embeddings. `index.md` is a topic map instead
+  of a list of all notes. `vsearch` and `next-id` are gone.
 - A stale search uses a private index and prints a notice. Run `knowbox reindex`
   to publish an updated `index.md` and SQLite database.
 - Review the [schema v1 patch](plan/schema-changes.md) for the data repository.

@@ -177,7 +177,6 @@ fn execute(
                     no_fix,
                     no_write,
                 },
-                now.date(),
                 read,
             )?;
             if json {
@@ -419,7 +418,6 @@ fn execute(
             )?
             .render(&root, out, err)?;
         }
-        Command::NextId => writeln!(out, "{}", changes::next_id(&KbRoot::resolve(read)?)?)?,
         Command::Touch { id_or_slug } => write_cli::touch(
             &KbRoot::resolve(&mut Inventory::Strict)?,
             &id_or_slug,
@@ -545,20 +543,6 @@ fn execute(
         Command::Embed { force } => {
             let root = KbRoot::resolve(&mut Inventory::Strict)?;
             writeln!(out, "{}", semantic::embed(&root, force)?)?;
-        }
-        Command::Vsearch { query } => {
-            let root = KbRoot::resolve(read)?;
-            let hits = semantic::vsearch(&root, &query.join(" "), read)?;
-            if hits.is_empty() {
-                writeln!(out, "no semantic matches.")?;
-            }
-            for hit in hits {
-                writeln!(
-                    out,
-                    "{}  {}  [{:.3}]\n    {}\n",
-                    hit.id, hit.path, hit.score, hit.title
-                )?;
-            }
         }
         Command::Conflicts { top, min_cos, json } => {
             let root = KbRoot::resolve(read)?;

@@ -6,15 +6,12 @@ mod rank;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::env;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use jiff::civil::Date;
 
 use crate::config::KbRoot;
 use crate::notes::{self, Note, NoteEntry};
-use crate::search::Hit;
 use crate::store::{Inventory, WriteLock};
 
 use cache::{Cache, CacheError, StoredVector, read_cache, required_cache};
@@ -34,23 +31,6 @@ pub(crate) struct SemanticHit {
     pub(crate) score: f64,
 }
 
-#[derive(Debug)]
-pub(crate) struct Fusion {
-    pub(crate) rows: Vec<Hit>,
-    pub(crate) changed: bool,
-    pub(crate) recency_changed: bool,
-}
-
-impl Fusion {
-    fn unchanged(lexical: &[Hit]) -> Self {
-        Self {
-            rows: lexical.to_vec(),
-            changed: false,
-            recency_changed: false,
-        }
-    }
-}
-
 type Live<'a> = BTreeMap<&'a str, (&'a str, &'a Note)>;
 
 fn live_notes(entries: &[NoteEntry]) -> Live<'_> {
@@ -67,14 +47,6 @@ fn live_notes(entries: &[NoteEntry]) -> Live<'_> {
         .collect()
 }
 
-fn excerpt(body: &str, limit: usize) -> String {
-    body.split_whitespace()
-        .enumerate()
-        .flat_map(|(i, word)| (i != 0).then_some(' ').into_iter().chain(word.chars()))
-        .take(limit)
-        .collect()
-}
-
 fn embedding_text(note: &Note) -> String {
     note.search_text_parts()
         .into_iter()
@@ -82,13 +54,6 @@ fn embedding_text(note: &Note) -> String {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn setting_enabled(name: &str) -> bool {
-    match env::var(name) {
-        Ok(value) => !value.trim().is_empty(),
-        Err(_) => false,
-    }
 }
 
 struct Pending {
@@ -227,20 +192,9 @@ fn cache_for_refresh(root: &KbRoot, force: bool) -> Result<Option<Cache>, CacheE
     }
 }
 
-struct Query {
-    entries: Vec<NoteEntry>,
-    hits: Vec<SemanticHit>,
-}
-
-fn query_cache(
-    root: &KbRoot,
-    query: &str,
-    cache: Cache,
-    timeout: Duration,
-    limit: usize,
-    policy: &mut Inventory<'_>,
-) -> Result<Query> {
-    let provider = Provider::from_env(&cache.model, timeout)?;
+fn query_cache(root: &KbRoot, query: &str, policy: &mut Inventory<'_>) -> Result<Vec<SemanticHit>> {
+    let cache = required_cache(root, &provider::model())?;
+    let provider = Provider::from_env(&cache.model, INTERACTIVE_TIMEOUT)?;
     let vector = provider
         .vectors(&[query])?
         .into_iter()
@@ -267,60 +221,20 @@ fn query_cache(
         })
         .collect();
     hits.sort_unstable_by(|a, b| b.score.total_cmp(&a.score).then_with(|| b.id.cmp(&a.id)));
-    hits.truncate(limit);
-    Ok(Query { entries, hits })
+    Ok(hits)
 }
 
-pub(crate) fn vsearch(
-    root: &KbRoot,
-    query: &str,
-    policy: &mut Inventory<'_>,
-) -> Result<Vec<SemanticHit>> {
-    let cache = required_cache(root, &provider::model())?;
-    Ok(query_cache(root, query, cache, EXPLICIT_TIMEOUT, rank::DISPLAY, policy)?.hits)
-}
-
-fn interactive_query(
-    root: &KbRoot,
-    query: &str,
-    limit: usize,
-    policy: &mut Inventory<'_>,
-) -> Result<Query> {
-    let cache = required_cache(root, &provider::model())?;
-    query_cache(root, query, cache, INTERACTIVE_TIMEOUT, limit, policy)
-}
-
+/// The nearest notes for a query without lexical matches.
 pub(crate) fn rescue(root: &KbRoot, query: &str, policy: &mut Inventory<'_>) -> Vec<SemanticHit> {
-    match interactive_query(root, query, 3, policy) {
-        Ok(result) => result
-            .hits
+    match query_cache(root, query, policy) {
+        Ok(hits) => hits
             .into_iter()
+            .take(3)
             .filter(|hit| hit.score >= rank::COS_FLOOR)
             .collect(),
-        // Implicit search is fail-soft. Explicit vsearch reports provider errors.
+        // Search must work without a reachable provider.
         Err(_) => Vec::new(),
     }
-}
-
-pub(crate) fn fuse(
-    query: &str,
-    lexical: &[Hit],
-    root: &KbRoot,
-    now: Date,
-    policy: &mut Inventory<'_>,
-) -> Fusion {
-    if !setting_enabled("KNOWBOX_NO_FUSION")
-        && let Ok(result) = interactive_query(root, query, rank::DISPLAY, policy)
-    {
-        return rank::fuse_rows(
-            lexical,
-            &result.hits,
-            &live_notes(&result.entries),
-            now,
-            !setting_enabled("KNOWBOX_NO_RECENCY"),
-        );
-    }
-    Fusion::unchanged(lexical)
 }
 
 #[cfg(test)]

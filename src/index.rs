@@ -1,6 +1,6 @@
 mod render;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -13,19 +13,14 @@ use crate::notes::{self, NoteEntry};
 use crate::store::{self, Inventory, WriteLock};
 pub(crate) use render::ref_names;
 
-// Keep the stored CREATE statements compatible with Python-built databases.
-const TABLES: [(&str, &str); 4] = [
+const TABLES: [(&str, &str); 3] = [
     (
         "kb",
         "CREATE VIRTUAL TABLE kb USING fts5(id UNINDEXED, path UNINDEXED, title, typ, domain, tags, aliases, triggers, summary, body, tokenize=\"unicode61 tokenchars '-_.#/'\")",
     ),
     (
-        "kb_tri",
-        "CREATE VIRTUAL TABLE kb_tri USING fts5(id UNINDEXED, path UNINDEXED, title, body, tokenize='trigram')",
-    ),
-    (
         "kb_d",
-        "CREATE VIRTUAL TABLE kb_d USING fts5(id UNINDEXED, path UNINDEXED, title, typ, domain, tags, aliases, triggers, summary, body)",
+        "CREATE VIRTUAL TABLE kb_d USING fts5(id UNINDEXED, path UNINDEXED, title, typ, domain, tags, aliases, triggers, summary, body, tokenize='porter unicode61')",
     ),
     META,
 ];
@@ -104,7 +99,6 @@ fn populate(db: &mut Connection, notes: &[NoteEntry]) -> rusqlite::Result<()> {
     {
         let mut primary = tx.prepare("INSERT INTO kb VALUES (?,?,?,?,?,?,?,?,?,?)")?;
         let mut split = tx.prepare("INSERT INTO kb_d VALUES (?,?,?,?,?,?,?,?,?,?)")?;
-        let mut tri = tx.prepare("INSERT INTO kb_tri VALUES (?,?,?,?)")?;
         let mut meta = tx.prepare("INSERT INTO kb_meta VALUES (?,?,?)")?;
         for entry in notes {
             let bytes = i64::try_from(entry.size)
@@ -132,7 +126,6 @@ fn populate(db: &mut Connection, notes: &[NoteEntry]) -> rusqlite::Result<()> {
             ];
             primary.execute(row)?;
             split.execute(row)?;
-            tri.execute(params![id, entry.relative, title, note.body])?;
         }
     }
     tx.commit()
@@ -208,7 +201,7 @@ pub(crate) fn previous_hashes(
 }
 
 fn manifest_drift(db: &Connection, notes: &[NoteEntry]) -> rusqlite::Result<Option<Vec<String>>> {
-    // A database predating kb_d is rebuilt once rather than serving degraded results.
+    // A database with an older schema is rebuilt once rather than serving degraded results.
     let Some(mut stored) = read_manifest(db, &TABLES)? else {
         return Ok(None);
     };
@@ -318,13 +311,12 @@ fn checked<T>(
 pub(crate) struct Freshness {
     pub(crate) db_missing: bool,
     pub(crate) drifted: Vec<String>,
-    pub(crate) orphans: Vec<String>,
     pub(crate) index_drift: bool,
 }
 
 impl Freshness {
     pub(crate) fn is_current(&self) -> bool {
-        !self.db_missing && !self.index_drift && self.drifted.is_empty() && self.orphans.is_empty()
+        !self.db_missing && !self.index_drift && self.drifted.is_empty()
     }
 }
 
@@ -346,26 +338,7 @@ pub(crate) fn freshness(
         report.index_drift = true;
         return Ok(report);
     };
-    let disk_ids: BTreeSet<_> = notes
-        .iter()
-        .filter_map(|entry| {
-            entry
-                .relative
-                .strip_prefix("notes/")
-                .and_then(notes::id_prefix)
-        })
-        .collect();
-    report.orphans = String::from_utf8_lossy(&bytes)
-        .lines()
-        .filter_map(|line| line.strip_prefix("- ["))
-        .filter_map(|line| {
-            let id = notes::id_prefix(line)?;
-            (line[id.len()..].starts_with(" ·") && !disk_ids.contains(id)).then_some(id.to_owned())
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    if report.drifted.is_empty() && report.orphans.is_empty() {
+    if report.drifted.is_empty() {
         let (expected, _) = render::render(notes, &ref_names(root, policy)?);
         report.index_drift = bytes != expected.as_bytes();
     }

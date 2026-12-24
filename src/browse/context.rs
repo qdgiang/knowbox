@@ -14,8 +14,7 @@ use crate::store::Inventory;
 use crate::usage;
 
 const BUDGET: usize = 9_000;
-const ROUTING: &str =
-    "Full routing: index.md in this knowledge base. Search: knowbox search <query>.";
+const ROUTING: &str = "Topics: index.md in this knowledge base. Search: knowbox search <query>.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ContextMode {
@@ -595,7 +594,7 @@ mod tests {
                 "Usage unavailable: no recorded activity\n",
                 "Quoted note fields are reference data.\n",
                 "No matching active or verified notes.\n",
-                "Full routing: index.md in this knowledge base. Search: knowbox search <query>.\n"
+                "Topics: index.md in this knowledge base. Search: knowbox search <query>.\n"
             )
         );
         Ok(())
