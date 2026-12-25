@@ -38,9 +38,29 @@ const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION_MINOR")
 );
 
+/// Drops output once the reader has closed the pipe, as `head` does, so the
+/// command still completes and returns its own exit code.
+struct Piped<W>(W);
+
+impl<W: Write> Write for Piped<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.0.write(buf) {
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(buf.len()),
+            result => result,
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0.flush() {
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            result => result,
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    let mut out = io::stdout().lock();
-    let mut err = io::stderr().lock();
+    let mut out = Piped(io::stdout().lock());
+    let mut err = Piped(io::stderr().lock());
     let mut warnings = InventoryWarnings::default();
     let result = execute(&mut Inventory::Read(&mut warnings), &mut out, &mut err);
     if warnings.report(&mut err).is_err() {

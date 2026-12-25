@@ -124,6 +124,30 @@ fn cli_reports_a_major_minor_release_version() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn commands_finish_with_their_own_result_when_the_reader_closes_the_pipe() -> io::Result<()> {
+    let sandbox = sandbox()?;
+    let root = sandbox.path().join("closed pipe");
+    install_frozen_corpus(&root)?;
+    for (args, code) in [
+        (&["list"][..], 0),
+        (&["lint"], 1),
+        (&["verify", "missing", "kb-0001"], 0),
+    ] {
+        let (reader, writer) = io::pipe()?;
+        drop(reader);
+        let output = command(&sandbox)
+            .env("KNOWBOX_ROOT", &root)
+            .args(args)
+            .stdout(writer)
+            .output()?;
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{args:?}");
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+    }
+    assert!(fs::read_to_string(root.join(WAL_NOTE))?.contains("\nstatus: verified\n"));
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn server_switch_controls_the_user_service_without_opening_a_kb() -> io::Result<()> {
@@ -536,7 +560,6 @@ fn edit_allows_shrinking_an_existing_overage_and_rejects_invalid_scalar_fields()
 -> anyhow::Result<()> {
     let sandbox = sandbox()?;
     let root = init_target(&sandbox, "legacy drafting")?;
-    let oversized = "word ".repeat(700);
     let create = [
         "new",
         "--type",
@@ -546,15 +569,16 @@ fn edit_allows_shrinking_an_existing_overage_and_rejects_invalid_scalar_fields()
         "--title",
         "Oversized note",
         "--body",
-        &oversized,
+        "short",
         "--no-edit",
-        "--request-id",
-        "oversized-once",
     ];
-    assert_success(
-        &run(&sandbox, &root, &create)?,
-        "request key preserves legacy create acceptance",
-    );
+    assert_success(&run(&sandbox, &root, &create)?, "create a short note");
+    let note = root.join("notes/kb-0001-oversized-note.md");
+    let oversized = format!("\n{}\n", "word ".repeat(700));
+    fs::write(
+        &note,
+        fs::read_to_string(&note)?.replace("\nshort\n", &oversized),
+    )?;
     let mut child = command(&sandbox)
         .env("KNOWBOX_ROOT", &root)
         .args(["edit", "kb-0001", "--body-stdin"])
@@ -579,7 +603,31 @@ fn edit_allows_shrinking_an_existing_overage_and_rejects_invalid_scalar_fields()
     )?;
     assert_eq!(invalid.status.code(), Some(1));
     assert!(String::from_utf8(invalid.stderr)?.contains("domain must be a scalar"));
-    assert!(fs::read_to_string(root.join("notes/kb-0001-oversized-note.md"))?.ends_with(&shorter));
+    assert!(fs::read_to_string(note)?.ends_with(&shorter));
+    Ok(())
+}
+
+#[test]
+fn new_refuses_a_note_with_lint_errors_and_writes_nothing() -> io::Result<()> {
+    let sandbox = sandbox()?;
+    let root = init_target(&sandbox, "refused drafts")?;
+    let log = fs::read(root.join("log.md"))?;
+    let count = fs::read_dir(root.join("notes"))?.count();
+    let oversized = "word ".repeat(700);
+    let create = [
+        "new", "--type", "fact", "--domain", "testing", "--title", "Too long", "--body", &oversized,
+    ];
+    for request in [&[][..], &["--request-id", "once"]] {
+        let refused = run(&sandbox, &root, &[&create[..], request].concat())?;
+        assert_eq!(refused.status.code(), Some(1), "{request:?}");
+        assert_eq!(refused.stdout, b"");
+        assert_eq!(
+            String::from_utf8_lossy(&refused.stderr),
+            "knowbox: draft has new lint errors: notes/kb-0001-too-long.md: 700 words (>600; split it)\n"
+        );
+    }
+    assert_eq!(fs::read_dir(root.join("notes"))?.count(), count);
+    assert_eq!(fs::read(root.join("log.md"))?, log);
     Ok(())
 }
 

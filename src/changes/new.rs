@@ -9,10 +9,12 @@ use std::process::Command;
 use anyhow::{Context, Result, ensure};
 use tempfile::TempDir;
 
+use super::mutation::reject_new_errors;
 use super::{Draft, Event, FileWrite, next_id, note_journal, rewrite, single_line, transaction};
 use crate::browse::project_from_cwd;
 use crate::config::KbRoot;
 use crate::journal::Stamp;
+use crate::maintain::DraftTarget;
 use crate::notes;
 use crate::store::{self, WriteLock};
 
@@ -43,7 +45,8 @@ pub(crate) struct NewArgs {
     tags: String,
     #[arg(long, default_value = "")]
     aliases: String,
-    #[arg(long, default_value = "active", value_parser = clap::builder::PossibleValuesParser::new(STATUSES))]
+    /// Use `knowbox verify` after creation to mark a note as verified.
+    #[arg(long, default_value = "active", value_parser = clap::builder::PossibleValuesParser::new(["draft", "active", "superseded"]))]
     status: String,
     #[arg(long, default_value = "medium", value_parser = clap::builder::PossibleValuesParser::new(CONFIDENCES))]
     confidence: String,
@@ -427,11 +430,18 @@ fn publish(
     );
     let id = next_id(lock.root())?;
     let date = stamp.date().to_string();
-    let path = dir.join(format!("{id}-{}.md", slug(&draft.title)));
+    let name = format!("{id}-{}.md", slug(&draft.title));
+    let path = dir.join(&name);
     let note = rewrite::edit(
         draft.text.as_bytes(),
         &[("id", &id), ("created", &date), ("updated", &date)],
         None,
+        None,
+    )?;
+    reject_new_errors(
+        lock,
+        DraftTarget::Create(&format!("notes/{name}")),
+        &note,
         None,
     )?;
     let log = note_journal(

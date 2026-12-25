@@ -15,8 +15,8 @@ use crate::store::WriteLock;
 
 pub(crate) use crate::changes::new::keep_draft;
 pub(crate) use note::EditArgs;
-pub(in crate::changes) use note::links_with;
 use note::{EditInput, Existing, NoteWrite};
+pub(in crate::changes) use note::{links_with, reject_new_errors};
 
 const RECEIPT: &str = "<!-- knowbox-write-v1 ";
 

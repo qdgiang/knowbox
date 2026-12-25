@@ -335,9 +335,7 @@ pub(super) fn create(
         let supersedes = links_with(&meta, "supersedes", &[old])?;
         after = rewrite::patch(&after, &[("supersedes", &supersedes)], None)?;
     }
-    if matches!(draft, CreateDraft::Browser(_)) {
-        reject_new_errors(lock, DraftTarget::Create(&relative), &after, None)?;
-    }
+    reject_new_errors(lock, DraftTarget::Create(&relative), &after, None)?;
     writes.insert(
         0,
         NoteWrite {
@@ -384,7 +382,7 @@ pub(in crate::changes) fn links_with(
     Ok(format!("[{}]", links.join(", ")))
 }
 
-fn reject_new_errors(
+pub(in crate::changes) fn reject_new_errors(
     lock: &WriteLock,
     target: DraftTarget<'_>,
     after: &[u8],

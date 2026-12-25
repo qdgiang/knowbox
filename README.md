@@ -208,7 +208,8 @@ knowbox verdict kb-0042 kb-0043 --verdict complementary --reason "The notes expl
 `knowbox edit ID` opens a private copy from a terminal. Supply `--source-stdin`
 to edit the complete Markdown file from stdin. Use `show ID --json` to get
 the raw-byte `base_sha1`. Repeat `--related ID` with `knowbox new` to create
-both directions of each link.
+both directions of each link. `new` and `edit` refuse a save that adds a lint
+error, such as a body over 600 words.
 
 For a save you may need to retry, set `--request-id KEY` on `new`, `edit`,
 `link` or `verdict`. Repeat the same payload and key after an interruption.

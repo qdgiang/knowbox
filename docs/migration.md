@@ -44,6 +44,8 @@ archive and checksum for your platform. [Download and verification](../README.md
   form of them. It no longer looks for all words first, matches text inside a
   word, or re-orders results with embeddings. `index.md` is a topic map instead
   of a list of all notes. `vsearch` and `next-id` are gone.
+- Since 1.9, `new` refuses a note with lint errors, as `edit` does. Its
+  `--status` no longer accepts `verified`; run `knowbox verify` after creation.
 - A stale search uses a private index and prints a notice. Run `knowbox reindex`
   to publish an updated `index.md` and SQLite database.
 - Review the [schema v1 patch](plan/schema-changes.md) for the data repository.
