@@ -46,6 +46,9 @@ archive and checksum for your platform. [Download and verification](../README.md
   of a list of all notes. `vsearch` and `next-id` are gone.
 - Since 1.9, `new` refuses a note with lint errors, as `edit` does. Its
   `--status` no longer accepts `verified`; run `knowbox verify` after creation.
+- Since 1.10, `new` and `edit --set` choose quotes that YAML readers accept, for
+  example around a summary with a colon. Text that mixes `'` with `"` or `\` is
+  the exception, because notes have no escapes. Knowbox still reads it.
 - A stale search uses a private index and prints a notice. Run `knowbox reindex`
   to publish an updated `index.md` and SQLite database.
 - Review the [schema v1 patch](plan/schema-changes.md) for the data repository.

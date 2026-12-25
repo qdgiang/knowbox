@@ -632,6 +632,81 @@ fn new_refuses_a_note_with_lint_errors_and_writes_nothing() -> io::Result<()> {
 }
 
 #[test]
+fn new_writes_text_with_quotes_or_backslashes_as_valid_yaml() -> io::Result<()> {
+    let sandbox = sandbox()?;
+    let root = init_target(&sandbox, "quoted new text")?;
+    let create = [
+        "new",
+        "--type",
+        "fact",
+        "--domain",
+        "testing",
+        "--title",
+        r#"The "raw" value"#,
+        "--triggers",
+        r#"it's plain|the "raw" one"#,
+        "--source",
+        r#"it's a "mixed" case"#,
+        "--summary",
+        r"use \pagestyle{empty}: done",
+        "--body",
+        "text",
+    ];
+    assert_success(&run(&sandbox, &root, &create)?, "create a note");
+    let note = fs::read_to_string(root.join("notes/kb-0001-the-raw-value.md"))?;
+    for line in [
+        r#"title: 'The "raw" value'"#,
+        r#"  - "it's plain""#,
+        r#"  - 'the "raw" one'"#,
+        // Notes have no escapes, so no form of this text suits both Knowbox and YAML.
+        r#"source: "it's a "mixed" case""#,
+        r"summary: 'use \pagestyle{empty}: done'",
+    ] {
+        assert!(note.lines().any(|found| found == line), "{line}\n{note}");
+    }
+    Ok(())
+}
+
+#[test]
+fn edit_set_quotes_only_text_that_yaml_would_misread() -> anyhow::Result<()> {
+    let sandbox = sandbox()?;
+    let root = git_kb(&sandbox)?;
+    history_note(&sandbox, &root)?;
+    let note = root.join("notes/kb-0001-history-fixture.md");
+    for (typed, written, read) in [
+        ("one: two", r#""one: two""#, "one: two"),
+        ("one, two:", r#""one, two:""#, "one, two:"),
+        ("fixes #12", r#""fixes #12""#, "fixes #12"),
+        ("*starred*", r#""*starred*""#, "*starred*"),
+        (r#"a "raw": b"#, r#"'a "raw": b'"#, r#"a "raw": b"#),
+        (
+            "see https://example.org/a#b",
+            "see https://example.org/a#b",
+            "see https://example.org/a#b",
+        ),
+        (r#""typed: quotes""#, r#""typed: quotes""#, "typed: quotes"),
+    ] {
+        let field = format!("summary={typed}");
+        let edited = git_backed(&sandbox, &root, &["edit", "kb-0001", "--set", &field])?;
+        assert_success(&edited, typed);
+        let saved = fs::read_to_string(&note)?;
+        assert_eq!(
+            saved
+                .lines()
+                .find_map(|line| line.strip_prefix("summary: ")),
+            Some(written)
+        );
+        let shown = history_json(
+            &sandbox,
+            &root,
+            &["--no-write", "show", "kb-0001", "--json"],
+        )?;
+        assert_eq!(shown["frontmatter"]["summary"], read);
+    }
+    Ok(())
+}
+
+#[test]
 fn verdict_uses_one_transaction_to_link_notes_and_has_one_history_event_per_note()
 -> anyhow::Result<()> {
     let sandbox = sandbox()?;

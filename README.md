@@ -209,7 +209,8 @@ knowbox verdict kb-0042 kb-0043 --verdict complementary --reason "The notes expl
 to edit the complete Markdown file from stdin. Use `show ID --json` to get
 the raw-byte `base_sha1`. Repeat `--related ID` with `knowbox new` to create
 both directions of each link. `new` and `edit` refuse a save that adds a lint
-error, such as a body over 600 words.
+error, such as a body over 600 words. `--set` keeps a list such as `[a, b]` or a
+quoted string as typed, and adds quotes to other text that YAML would misread.
 
 For a save you may need to retry, set `--request-id KEY` on `new`, `edit`,
 `link` or `verdict`. Repeat the same payload and key after an interruption.

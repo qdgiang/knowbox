@@ -371,8 +371,8 @@ pub(super) fn slug(title: &str) -> String {
 
 fn render_draft(args: &NewArgs, body: &str) -> String {
     let mut note = format!(
-        "---\nid: {PENDING}\ntitle: \"{}\"\ntype: {}\ndomain: {}\n",
-        args.title,
+        "---\nid: {PENDING}\ntitle: {}\ntype: {}\ndomain: {}\n",
+        rewrite::quoted(&args.title),
         args.kind,
         args.domain.to_lowercase()
     );
@@ -394,10 +394,10 @@ fn render_draft(args: &NewArgs, body: &str) -> String {
     if triggers.peek().is_some() {
         note.push_str("triggers:\n");
         for t in triggers {
-            note.push_str(&format!("  - \"{t}\"\n"));
+            note.push_str(&format!("  - {}\n", rewrite::quoted(t)));
         }
     }
-    note.push_str(&format!("status: {}\nconfidence: {}\ncreated: {PENDING}\nupdated: {PENDING}\nsupersedes: []\nrelated: []\nsource: \"{}\"\nsummary: \"{}\"\n---\n", args.status, args.confidence, args.source, args.summary));
+    note.push_str(&format!("status: {}\nconfidence: {}\ncreated: {PENDING}\nupdated: {PENDING}\nsupersedes: []\nrelated: []\nsource: {}\nsummary: {}\n---\n", args.status, args.confidence, rewrite::quoted(&args.source), rewrite::quoted(&args.summary)));
     note.push_str(notes::normalize_newlines(body).trim_end_matches('\n'));
     note.push('\n');
     note

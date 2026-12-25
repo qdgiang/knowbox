@@ -40,7 +40,7 @@ pub(crate) struct EditArgs {
     /// Read a complete Markdown note, including frontmatter, from stdin.
     #[arg(long, conflicts_with = "fields")]
     source_stdin: bool,
-    /// Set a frontmatter field. Repeat for additional fields.
+    /// Set a frontmatter field to text or a [a, b] list. Repeat for additional fields.
     #[arg(long = "set", value_name = "FIELD=VALUE")]
     fields: Vec<String>,
     /// Reuse this key when retrying an interrupted save.
@@ -230,8 +230,12 @@ pub(super) fn edit(
                     "edit cannot set {key}"
                 );
                 single_line(key, value)?;
-                updates.push((key.as_str(), value.as_str()));
+                updates.push((key.as_str(), rewrite::field_value(value)));
             }
+            let updates: Vec<_> = updates
+                .iter()
+                .map(|(key, value)| (*key, value.as_ref()))
+                .collect();
             rewrite::patch(&original.bytes, &updates, body.as_deref())?
         }
     };

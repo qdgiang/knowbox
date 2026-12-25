@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use anyhow::{Context, Result, ensure};
 
 use crate::notes::key_line;
@@ -99,6 +101,31 @@ enum Body<'a> {
     Keep,
     Banner(&'a str),
     Replace(&'a str),
+}
+
+/// Quotes `text` so that Knowbox and YAML readers read the same string.
+pub(super) fn quoted(text: &str) -> String {
+    // shortcut: YAML rejects text that mixes ' with " or \, add escapes to notes::parse if such text becomes common.
+    let quote = if text.contains(['"', '\\']) && !text.contains('\'') {
+        '\''
+    } else {
+        '"'
+    };
+    format!("{quote}{text}{quote}")
+}
+
+/// Keeps lists and quoted strings as typed. Quotes other text that YAML would misread.
+pub(super) fn field_value(typed: &str) -> Cow<'_, str> {
+    let text = typed.trim();
+    let plain = text.starts_with(char::is_alphanumeric)
+        && !text
+            .split_whitespace()
+            .any(|word| word.ends_with(':') || word.starts_with('#'));
+    if text.is_empty() || text.starts_with(['[', '"', '\'']) || plain {
+        Cow::Borrowed(typed)
+    } else {
+        Cow::Owned(quoted(text))
+    }
 }
 
 fn write_field(out: &mut String, key: &str, value: &str, eol: &str) {
